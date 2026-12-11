@@ -1,0 +1,50 @@
+# Local deployment-ready stack for the Gallery Node API + MySQL.
+# AI Gateway / Ollama remain host/EC2 systemd services (see deploy/aws/DEPLOYMENT.md).
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: gallery
+      MYSQL_USER: gallery
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-gallery_local_secret}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-gallery_root_secret}
+    volumes:
+      - gallery-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-gallery_root_secret}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    # Loopback only — do not publish MySQL publicly.
+    ports:
+      - "127.0.0.1:3306:3306"
+
+  web:
+    image: gallery-web:latest
+    build:
+      context: apps/gallery
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: mysql://gallery:${MYSQL_PASSWORD:-gallery_local_secret}@db:3306/gallery
+      JWT_SECRET: ${JWT_SECRET:-change-me-before-real-deploy}
+      AI_GATEWAY_URL: ${AI_GATEWAY_URL:-http://host.docker.internal:8002}
+      GOOGLE_DRIVE_OAUTH_CLIENT_ID: ${GOOGLE_DRIVE_OAUTH_CLIENT_ID:-}
+      GOOGLE_DRIVE_OAUTH_CLIENT_SECRET: ${GOOGLE_DRIVE_OAUTH_CLIENT_SECRET:-}
+      GALLERY_WEB_RETURN_ORIGINS: ${GALLERY_WEB_RETURN_ORIGINS:-http://127.0.0.1:3000}
+      EXPO_PUBLIC_API_BASE_URL: ${EXPO_PUBLIC_API_BASE_URL:-http://127.0.0.1:3000}
+      EXPO_PUBLIC_GALLERY_RETURN_ORIGIN: ${EXPO_PUBLIC_GALLERY_RETURN_ORIGIN:-http://127.0.0.1:3000}
+    ports:
+      - "127.0.0.1:3000:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  gallery-mysql:

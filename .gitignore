@@ -52,3 +52,6 @@ Thumbs.db
 
 # Azure Pipelines generated artifacts
 web-dist/
+
+# Local toolchain installs (pnpm prefix, etc.)
+.tools/

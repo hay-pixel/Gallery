@@ -1,0 +1,9 @@
+# Debug override: attach Node inspector to the built API server.
+services:
+  web:
+    environment:
+      NODE_ENV: development
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:9229:9229"
+    command: ["node", "--inspect=0.0.0.0:9229", "dist/index.mjs"]
