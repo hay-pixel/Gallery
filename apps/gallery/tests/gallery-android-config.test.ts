@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import config from "../app.config";
 
 describe("Gallery Android application configuration", () => {
-  it("enforces exact package ID, version 1.1.1, and versionCode 7", () => {
+  it("enforces exact package ID, version 1.1.2, and versionCode 8", () => {
     expect(config.android?.package).toBe("com.ollamabinsaden.gallery");
-    expect(config.version).toBe("1.1.1");
-    expect(config.android?.versionCode).toBe(7);
+    expect(config.version).toBe("1.1.2");
+    expect(config.android?.versionCode).toBe(8);
     expect(config.scheme).toBe("ollamabinsaden-gallery");
   });
 

@@ -87,19 +87,26 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
         return;
       }
       throw new Error("tRPC client unavailable");
-    } catch {
+    } catch (error) {
       // Offline fallback: grounded synthesis from catalogue fixture records
       try {
         const local = localAskArchive(FIXTURE_FILES, q);
         setAiResult({
           answer: local.answer,
           supporting_assets: local.citations.map((id) => ({ asset_id: id })),
-          limitations: ["Generated via offline local synthesis."],
+          limitations: [
+            "Generated via offline local synthesis.",
+            "Live Ask AI needs Docker Compose + a reachable API (Settings → API server).",
+            error instanceof Error ? error.message : String(error),
+          ],
         });
       } catch {
         setAiResult({
           answer: "Unable to process archive query at this time. Deterministic search remains active.",
-          limitations: ["Network unavailable and local synthesis failed."],
+          limitations: [
+            "Network unavailable and local synthesis failed.",
+            "Start Compose and set Settings → API server, or run adb reverse tcp:3001 tcp:3001.",
+          ],
         });
       }
     } finally {

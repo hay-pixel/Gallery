@@ -1,12 +1,19 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
+import { getApiBaseUrl } from "../../constants/oauth";
+import {
+  getRuntimeApiBaseOverride,
+  setApiBaseUrlOverride,
+} from "../../lib/api-base";
 import { COMPANION_TARGETS, deriveCompanionState } from "../../lib/launcher/companion";
 import type { GalleryCatalogueSnapshotV1 } from "../../lib/catalogue/types";
 import { OllamaSettingsScreen } from "./ollama-settings-screen";
@@ -17,6 +24,14 @@ export type SettingsScreenProps = {
 
 export function SettingsScreen({ snapshot }: SettingsScreenProps) {
   const [showOllamaDetails, setShowOllamaDetails] = useState(false);
+  const [apiBaseDraft, setApiBaseDraft] = useState(
+    () => getRuntimeApiBaseOverride() ?? getApiBaseUrl(),
+  );
+  const [apiProbe, setApiProbe] = useState<string | null>(null);
+
+  useEffect(() => {
+    setApiBaseDraft(getRuntimeApiBaseOverride() ?? getApiBaseUrl());
+  }, []);
 
   const extractCompanion = deriveCompanionState({
     target: COMPANION_TARGETS.extract,
@@ -76,6 +91,74 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
           <Text style={styles.companionStatus}>State: {assistCompanion.state}</Text>
           <Text style={styles.companionDetail}>{assistCompanion.detail}</Text>
         </View>
+      </View>
+
+      <Text style={styles.sectionTitle}>API server</Text>
+      <View style={styles.infoCard}>
+        <Text style={styles.infoLine}>
+          Phone apps cannot start Docker. Point this at the host that runs Compose
+          (Tailscale/LAN URL), or use `adb reverse tcp:3001 tcp:3001` with
+          http://127.0.0.1:3001.
+        </Text>
+        <TextInput
+          value={apiBaseDraft}
+          onChangeText={setApiBaseDraft}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="http://100.x.x.x:3001"
+          placeholderTextColor="#6B7C94"
+          style={styles.apiInput}
+        />
+        <View style={styles.apiActions}>
+          <Pressable
+            style={styles.apiButton}
+            onPress={() => {
+              void (async () => {
+                await setApiBaseUrlOverride(apiBaseDraft.trim() || null);
+                setApiProbe(null);
+                Alert.alert("Saved", `API base set to ${getApiBaseUrl()}`);
+              })();
+            }}
+          >
+            <Text style={[styles.apiButtonText, styles.apiButtonTextOnPrimary]}>Save</Text>
+          </Pressable>
+          <Pressable
+            style={styles.apiButtonSecondary}
+            onPress={() => {
+              void (async () => {
+                const base = getApiBaseUrl();
+                try {
+                  const response = await fetch(`${base}/api/health`);
+                  const body = await response.text();
+                  setApiProbe(
+                    response.ok
+                      ? `Reachable: ${base}`
+                      : `HTTP ${response.status} from ${base}: ${body.slice(0, 120)}`,
+                  );
+                } catch (error) {
+                  setApiProbe(
+                    `Unreachable: ${base} (${error instanceof Error ? error.message : String(error)})`,
+                  );
+                }
+              })();
+            }}
+          >
+            <Text style={styles.apiButtonText}>Test</Text>
+          </Pressable>
+          <Pressable
+            style={styles.apiButtonSecondary}
+            onPress={() => {
+              void (async () => {
+                await setApiBaseUrlOverride(null);
+                setApiBaseDraft(getApiBaseUrl());
+                setApiProbe(null);
+              })();
+            }}
+          >
+            <Text style={styles.apiButtonText}>Reset</Text>
+          </Pressable>
+        </View>
+        {apiProbe ? <Text style={styles.infoLine}>{apiProbe}</Text> : null}
       </View>
 
       <Text style={styles.sectionTitle}>Private AI & Reasoning</Text>
@@ -214,6 +297,43 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
     gap: 4,
+  },
+  apiInput: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: "#2A3A55",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: "#F4F7FB",
+    backgroundColor: "#0B1220",
+  },
+  apiActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 10,
+  },
+  apiButton: {
+    backgroundColor: "#50D4FF",
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  apiButtonSecondary: {
+    backgroundColor: "#1A2438",
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: "#2A3A55",
+  },
+  apiButtonText: {
+    color: "#F4F7FB",
+    fontWeight: "700",
+    fontSize: 13,
+  },
+  apiButtonTextOnPrimary: {
+    color: "#080D18",
   },
   infoLine: {
     color: "#A8B4C8",

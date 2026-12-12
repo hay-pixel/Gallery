@@ -14,7 +14,7 @@ const env = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.1.1",
+  version: "1.1.2",
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
@@ -34,7 +34,7 @@ const config: ExpoConfig = {
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
-    versionCode: 7,
+    versionCode: 8,
     edgeToEdgeEnabled: true,
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
@@ -100,7 +100,16 @@ const config: ExpoConfig = {
         },
       },
     ],
+    [
+      "expo-media-library",
+      {
+        photosPermission: "Allow Gallery to discover read-only photos and videos on this device.",
+        savePhotosPermission: "Allow Gallery to save exported media when you choose to export.",
+        granularPermissions: ["photo", "video"],
+      },
+    ],
   ],
+
   experiments: {
     typedRoutes: true,
     reactCompiler: true,

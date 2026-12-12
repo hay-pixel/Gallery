@@ -1,20 +1,30 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import React, { useState } from "react";
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import type { GalleryCatalogueSnapshotV1 } from "../../lib/catalogue/types";
+import type {
+  DiscoveredSourceItem,
+  GalleryCatalogueSnapshotV1,
+  SourceAccessState,
+} from "../../lib/catalogue/types";
 import { LocalSourceBrowser } from "./local-source-browser";
 
 export type SourcesScreenProps = {
   snapshot: GalleryCatalogueSnapshotV1;
   onImportSuccess?: () => void;
-  onConnectDrive?: () => void;
-  onTriggerPicker?: () => void;
+  onConnectDrive?: () => void | Promise<void>;
+  onTriggerPicker?: () => void | Promise<void>;
+  onBrowseLocal?: () => void | Promise<void>;
+  discoveredItems?: DiscoveredSourceItem[];
+  discoveryAccess?: SourceAccessState;
+  busyMessage?: string | null;
+  statusMessage?: string | null;
 };
 
 export function SourcesScreen({
@@ -22,6 +32,11 @@ export function SourcesScreen({
   onImportSuccess: _onImportSuccess,
   onConnectDrive,
   onTriggerPicker,
+  onBrowseLocal,
+  discoveredItems = [],
+  discoveryAccess = "granted",
+  busyMessage = null,
+  statusMessage = null,
 }: SourcesScreenProps) {
   const [showBrowser, setShowBrowser] = useState(false);
 
@@ -61,7 +76,26 @@ export function SourcesScreen({
         </View>
       </View>
 
-      <Pressable onPress={onConnectDrive} style={styles.actionCard}>
+      {statusMessage ? (
+        <View style={styles.statusBanner}>
+          <MaterialIcons name="info" size={16} color="#50D4FF" />
+          <Text style={styles.statusText}>{statusMessage}</Text>
+        </View>
+      ) : null}
+
+      {busyMessage ? (
+        <View style={styles.statusBanner}>
+          <ActivityIndicator color="#50D4FF" />
+          <Text style={styles.statusText}>{busyMessage}</Text>
+        </View>
+      ) : null}
+
+      <Pressable
+        onPress={() => {
+          void onConnectDrive?.();
+        }}
+        style={styles.actionCard}
+      >
         <View style={styles.plus}>
           <MaterialIcons name="add" size={20} color="#080D18" />
         </View>
@@ -72,7 +106,15 @@ export function SourcesScreen({
         <MaterialIcons name="chevron-right" size={20} color="#50D4FF" />
       </Pressable>
 
-      <Pressable onPress={() => setShowBrowser(true)} style={styles.actionCard}>
+      <Pressable
+        onPress={() => {
+          void (async () => {
+            await onBrowseLocal?.();
+            setShowBrowser(true);
+          })();
+        }}
+        style={styles.actionCard}
+      >
         <View style={[styles.plus, { backgroundColor: "#56D49A" }]}>
           <MaterialIcons name="smartphone" size={20} color="#080D18" />
         </View>
@@ -83,7 +125,12 @@ export function SourcesScreen({
         <MaterialIcons name="chevron-right" size={20} color="#56D49A" />
       </Pressable>
 
-      <Pressable onPress={onTriggerPicker} style={styles.actionCard}>
+      <Pressable
+        onPress={() => {
+          void onTriggerPicker?.();
+        }}
+        style={styles.actionCard}
+      >
         <View style={[styles.plus, { backgroundColor: "#9A7DFF" }]}>
           <MaterialIcons name="file-download" size={20} color="#080D18" />
         </View>
@@ -96,10 +143,12 @@ export function SourcesScreen({
 
       <LocalSourceBrowser
         visible={showBrowser}
-        accessState="granted"
-        items={snapshot.discovered_sources}
+        accessState={discoveryAccess}
+        items={discoveredItems.length > 0 ? discoveredItems : snapshot.discovered_sources}
         onClose={() => setShowBrowser(false)}
-        onPickDocument={() => onTriggerPicker?.()}
+        onPickDocument={() => {
+          void onTriggerPicker?.();
+        }}
       />
     </ScrollView>
   );
@@ -135,6 +184,22 @@ const styles = StyleSheet.create({
     backgroundColor: "#50D4FF17",
     alignItems: "center",
     justifyContent: "center",
+  },
+  statusBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: "#10182A",
+    borderWidth: 1,
+    borderColor: "#1E2A40",
+  },
+  statusText: {
+    flex: 1,
+    color: "#D7E0EF",
+    fontSize: 13,
+    lineHeight: 18,
   },
   explainer: {
     flexDirection: "row",

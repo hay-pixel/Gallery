@@ -1,5 +1,6 @@
 import * as Linking from "expo-linking";
 import * as ReactNative from "react-native";
+import { getRuntimeApiBaseOverride } from "../lib/api-base";
 
 const schemeFromBundleId = "ollamabinsaden-gallery";
 
@@ -30,6 +31,11 @@ export const DEFAULT_PRODUCTION_API_URL = DEFAULT_DOCKER_API_URL;
  * (adb reverse tcp:3001 tcp:3001) or emulator host loopback — not AWS.
  */
 export function getApiBaseUrl(): string {
+  const runtimeOverride = getRuntimeApiBaseOverride();
+  if (runtimeOverride) {
+    return runtimeOverride;
+  }
+
   // If API_BASE_URL is set, use it
   if (API_BASE_URL) {
     return API_BASE_URL.replace(/\/$/, "");
