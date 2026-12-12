@@ -19,12 +19,15 @@ export const APP_ID = env.appId;
 export const OWNER_OPEN_ID = env.ownerId;
 export const OWNER_NAME = env.ownerName;
 export const API_BASE_URL = env.apiBaseUrl;
-export const DEFAULT_PRODUCTION_API_URL = "https://3-24-122-192.sslip.io";
+/** Local Docker Compose web publish port (host). AI/Ollama stay on the Compose network. */
+export const DEFAULT_DOCKER_API_URL = "http://127.0.0.1:3001";
+/** @deprecated Use DEFAULT_DOCKER_API_URL — AWS sslip endpoint is no longer the APK default. */
+export const DEFAULT_PRODUCTION_API_URL = DEFAULT_DOCKER_API_URL;
 
 /**
  * Get the API base URL, deriving from current hostname if not set.
- * Metro runs on 8081, API server runs on 3000.
- * URL pattern: https://PORT-sandboxid.region.domain
+ * Standalone APK defaults to the on-demand Docker stack on the USB-connected host
+ * (adb reverse tcp:3001 tcp:3001) or emulator host loopback — not AWS.
  */
 export function getApiBaseUrl(): string {
   // If API_BASE_URL is set, use it
@@ -51,8 +54,8 @@ export function getApiBaseUrl(): string {
       if (apiHost !== host) return `https://${apiHost}`;
     }
 
-    // In standalone native APK, default to live production AWS EC2 endpoint
-    return DEFAULT_PRODUCTION_API_URL;
+    // Standalone APK: local Docker web (Compose). Phone reaches it via adb reverse.
+    return DEFAULT_DOCKER_API_URL;
   }
 
   // Fallback to empty (will use relative URL on web)

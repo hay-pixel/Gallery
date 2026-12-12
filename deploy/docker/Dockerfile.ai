@@ -1,0 +1,49 @@
+# Gallery private AI Gateway (Analysis + Search + Ollama adapter).
+# Build from repository root:
+#   docker build -f deploy/docker/Dockerfile.ai -t gallery-ai:latest .
+
+FROM python:3.12-slim-bookworm AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/opt/gallery \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --create-home --uid 10001 --shell /usr/sbin/nologin gallery \
+ && mkdir -p /var/lib/gallery/analysis /var/lib/gallery/uploads \
+ && chown -R gallery:gallery /var/lib/gallery
+
+WORKDIR /opt/gallery
+
+COPY services/analysis /opt/gallery/services/analysis
+COPY services/search /opt/gallery/services/search
+COPY services/ollama /opt/gallery/services/ollama
+COPY services/__init__.py services/gateway.py services/ingest.py /opt/gallery/services/
+
+# Lean runtime: Search + Ollama adapter always available.
+# AnalysisService loads when torch is present; without it the gateway still serves
+# health/search/ask and degrades analysis (same as missing model cache on host).
+RUN pip install --no-cache-dir \
+      -e /opt/gallery/services/analysis \
+      -e /opt/gallery/services/search \
+      -e /opt/gallery/services/ollama
+
+COPY deploy/docker/ai-entrypoint.sh /usr/local/bin/ai-entrypoint.sh
+RUN chmod 755 /usr/local/bin/ai-entrypoint.sh
+
+EXPOSE 8000
+VOLUME ["/var/lib/gallery"]
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+  CMD curl -fsS http://127.0.0.1:8000/health >/dev/null || exit 1
+
+ENTRYPOINT ["/usr/local/bin/ai-entrypoint.sh"]
+CMD ["python", "services/gateway.py", \
+     "--host", "0.0.0.0", \
+     "--port", "8000", \
+     "--analysis-root", "/var/lib/gallery/analysis", \
+     "--search-db", "/var/lib/gallery/search.sqlite3", \
+     "--ollama-host", "http://ollama:11434"]
