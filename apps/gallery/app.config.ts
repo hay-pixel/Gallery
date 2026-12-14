@@ -42,7 +42,11 @@ const config: ExpoConfig = {
       "POST_NOTIFICATIONS",
       "READ_MEDIA_IMAGES",
       "READ_MEDIA_VIDEO",
+      "READ_MEDIA_AUDIO",
       "READ_EXTERNAL_STORAGE",
+      "FOREGROUND_SERVICE",
+      "FOREGROUND_SERVICE_DATA_SYNC",
+      "WAKE_LOCK",
     ],
     intentFilters: [
       {
@@ -65,6 +69,7 @@ const config: ExpoConfig = {
   },
   plugins: [
     "./plugins/withLocalhostCleartext.js",
+    "./plugins/withEdgeLiteRT.js",
     "expo-router",
     [
       "expo-audio",
@@ -95,7 +100,7 @@ const config: ExpoConfig = {
       "expo-build-properties",
       {
         android: {
-          buildArchs: ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"],
+          buildArchs: ["arm64-v8a"],
           minSdkVersion: 24,
         },
       },
@@ -103,9 +108,9 @@ const config: ExpoConfig = {
     [
       "expo-media-library",
       {
-        photosPermission: "Allow Gallery to discover read-only photos and videos on this device.",
+        photosPermission: "Allow Gallery to discover read-only photos, videos, and audio on this device.",
         savePhotosPermission: "Allow Gallery to save exported media when you choose to export.",
-        granularPermissions: ["photo", "video"],
+        granularPermissions: ["photo", "video", "audio"],
       },
     ],
   ],

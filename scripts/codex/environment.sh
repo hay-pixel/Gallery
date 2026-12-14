@@ -2,6 +2,7 @@
 set -euo pipefail
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$project_root"
+export PATH="$project_root/.tools/node/node_modules/.bin:$project_root/.tools/pnpm/node_modules/.bin:$project_root/.tools/uv/bin:$PATH"
 
 require_command() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -22,10 +23,10 @@ prepare_python() {
 }
 
 pnpm_run() {
-  if command -v corepack >/dev/null 2>&1; then
-    corepack pnpm "$@"
-  elif command -v pnpm >/dev/null 2>&1; then
+  if command -v pnpm >/dev/null 2>&1 && [[ "$(pnpm --version)" == 9.12.0 ]]; then
     pnpm "$@"
+  elif command -v corepack >/dev/null 2>&1; then
+    corepack pnpm "$@"
   else
     printf 'Install Corepack or pnpm 9.12.0. See docs/CODEX-ENVIRONMENT.md.\n' >&2
     exit 1

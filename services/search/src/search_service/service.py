@@ -30,6 +30,8 @@ from .models import (
     RelationshipType,
     SearchFilters,
     SearchPage,
+    SegmentFeatureInput,
+    SegmentSearchResult,
     SemanticAssetSearchState,
     SemanticEmbeddingInput,
     SemanticProfile,
@@ -739,3 +741,87 @@ class VisualSearchService:
 
         hybrid_results.sort(key=lambda item: (-item.score, item.asset_id))
         return hybrid_results[:limit]
+
+    def index_segment_feature(self, segment: SegmentFeatureInput) -> bool:
+        """Upsert a timestamped video/audio segment feature anchored to canonical parent asset_id."""
+        return self._store.upsert_segment(segment)
+
+    def search_segment_vector(
+        self,
+        values: Sequence[float],
+        profile: FeatureProfile,
+        *,
+        filters: Mapping[str, Any] | None = None,
+        limit: int = 20,
+    ) -> list[SegmentSearchResult]:
+        """Rank timestamped media segments within a compatible FeatureProfile."""
+        if limit < 1:
+            raise ContractError("limit must be at least one")
+        query = np.asarray(values, dtype=np.float32)
+        if query.ndim != 1 or query.size != profile.dimension:
+            raise ContractError("query vector dimensions do not match the segment profile")
+        if not bool(np.isfinite(query).all()):
+            raise ContractError("query vector values must be finite")
+        norm = float(np.linalg.norm(query))
+        if norm <= 0:
+            raise ContractError("query vector norm must be positive")
+        norm_query = query / norm
+
+        rows, index_version = self._store.active_segment_vectors(profile)
+        if not rows:
+            return []
+
+        allowed_ids: set[str] | None = None
+        if filters:
+            meta_page = self.search_metadata(filters=filters, limit=10000)
+            allowed_ids = {r.asset_id for r in meta_page.results}
+
+        matrix = np.vstack(
+            [
+                np.frombuffer(row.vector_blob, dtype=np.float32, count=profile.dimension)
+                / row.vector_norm
+                for row in rows
+            ]
+        )
+        scores = np.clip(matrix @ norm_query, -1.0, 1.0)
+        candidates = []
+        for score, row in zip(scores.tolist(), rows, strict=True):
+            if allowed_ids is not None and row.asset_id not in allowed_ids:
+                continue
+            candidates.append((float(score), row))
+        candidates.sort(key=lambda item: (-item[0], item[1].asset_id, item[1].start_ms))
+
+        results: list[SegmentSearchResult] = []
+        for score, row in candidates[:limit]:
+            meta_doc = self._store.get_metadata_document(row.asset_id)
+            occurrences = tuple(meta_doc.source_occurrences) if meta_doc else ()
+            results.append(
+                SegmentSearchResult(
+                    asset_id=row.asset_id,
+                    content_hash=row.content_hash,
+                    segment_id=row.segment_id,
+                    start_ms=row.start_ms,
+                    end_ms=row.end_ms,
+                    modality=row.modality,
+                    score=score,
+                    profile=profile,
+                    index_version=index_version,
+                    source_occurrences=occurrences,
+                )
+            )
+        return results
+
+    def list_feature_profiles(self) -> list[FeatureProfile]:
+        """List all persisted visual/multimodal feature profiles in SQLite."""
+        return self._store.list_profiles()
+
+    def export_active_vectors(
+        self, profile: FeatureProfile
+    ) -> list[tuple[str, np.ndarray]]:
+        """Return (asset_id, unit_normalized_vector) pairs for clustering/smart albums."""
+        rows = self._store.active_vectors(profile)
+        output: list[tuple[str, np.ndarray]] = []
+        for row in rows:
+            vec = np.frombuffer(row.vector_blob, dtype=np.float32, count=profile.dimension).copy()
+            output.append((row.asset_id, vec / row.vector_norm))
+        return output

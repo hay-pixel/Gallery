@@ -21,6 +21,7 @@ export type SourcesScreenProps = {
   onConnectDrive?: () => void | Promise<void>;
   onTriggerPicker?: () => void | Promise<void>;
   onBrowseLocal?: () => void | Promise<void>;
+  onAutoIndexLocal?: () => void | Promise<void>;
   discoveredItems?: DiscoveredSourceItem[];
   discoveryAccess?: SourceAccessState;
   busyMessage?: string | null;
@@ -33,6 +34,7 @@ export function SourcesScreen({
   onConnectDrive,
   onTriggerPicker,
   onBrowseLocal,
+  onAutoIndexLocal,
   discoveredItems = [],
   discoveryAccess = "granted",
   busyMessage = null,
@@ -92,16 +94,18 @@ export function SourcesScreen({
 
       <Pressable
         onPress={() => {
-          void onConnectDrive?.();
+          void onAutoIndexLocal?.();
         }}
         style={styles.actionCard}
       >
-        <View style={styles.plus}>
-          <MaterialIcons name="add" size={20} color="#080D18" />
+        <View style={[styles.plus, { backgroundColor: "#50D4FF" }]}>
+          <MaterialIcons name="auto-awesome" size={20} color="#080D18" />
         </View>
         <View style={styles.actionInfo}>
-          <Text style={styles.actionTitle}>Connect a Google Drive</Text>
-          <Text style={styles.actionSub}>Choose an account or shared Drive to view read-only.</Text>
+          <Text style={styles.actionTitle}>Discover &amp; Index Local Media</Text>
+          <Text style={styles.actionSub}>
+            Scan device photos, videos &amp; audio into canonical SHA-256 catalogue and offline SQLite vector index.
+          </Text>
         </View>
         <MaterialIcons name="chevron-right" size={20} color="#50D4FF" />
       </Pressable>
@@ -120,7 +124,7 @@ export function SourcesScreen({
         </View>
         <View style={styles.actionInfo}>
           <Text style={[styles.actionTitle, { color: "#56D49A" }]}>Browse local device</Text>
-          <Text style={styles.actionSub}>Discover photos and files on this device.</Text>
+          <Text style={styles.actionSub}>Preview device photos and files read-only before import.</Text>
         </View>
         <MaterialIcons name="chevron-right" size={20} color="#56D49A" />
       </Pressable>
@@ -139,6 +143,24 @@ export function SourcesScreen({
           <Text style={styles.actionSub}>Atomically merge an Extract export or asset bundle.</Text>
         </View>
         <MaterialIcons name="chevron-right" size={20} color="#9A7DFF" />
+      </Pressable>
+
+      <Text style={styles.sectionTitle}>Optional Remote Connectors</Text>
+
+      <Pressable
+        onPress={() => {
+          void onConnectDrive?.();
+        }}
+        style={styles.actionCard}
+      >
+        <View style={styles.plus}>
+          <MaterialIcons name="add" size={20} color="#080D18" />
+        </View>
+        <View style={styles.actionInfo}>
+          <Text style={styles.actionTitle}>Connect a Google Drive</Text>
+          <Text style={styles.actionSub}>Optional read-only remote Drive connector (requires self-hosted API).</Text>
+        </View>
+        <MaterialIcons name="chevron-right" size={20} color="#50D4FF" />
       </Pressable>
 
       <LocalSourceBrowser
