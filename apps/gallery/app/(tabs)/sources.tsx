@@ -1,22 +1,115 @@
-import React from "react";
-import { StyleSheet, View } from "react-native";
+import * as Linking from "expo-linking";
+import * as WebBrowser from "expo-web-browser";
+import React, { useCallback, useState } from "react";
+import { Alert, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { startOAuthLogin } from "../../constants/oauth";
+import { getApiBaseUrl } from "../../constants/oauth";
 import { useCatalogue } from "../../features/catalogue/catalogue-provider";
 import { SourcesScreen } from "../../features/sources/sources-screen";
+import { pickCanonicalImport } from "../../lib/catalogue/pick-import";
+import type { DiscoveredSourceItem, SourceAccessState } from "../../lib/catalogue/types";
+import { getGallerySessionToken } from "../../lib/gallery-session";
+import {
+  createExpoCanonicalImportPicker,
+  createExpoMediaLibraryAdapter,
+} from "../../lib/sources/expo-adapters";
+import { discoverLocalMediaSources } from "../../lib/sources/native";
+import { trpc } from "../../lib/trpc";
+
+WebBrowser.maybeCompleteAuthSession();
 
 export default function SourcesRoute() {
-  const { snapshot, reloadFromCache } = useCatalogue();
+  const { snapshot, reloadFromCache, importCanonicalBatch } = useCatalogue();
+  const beginConnect = trpc.googleDrive.beginConnect.useMutation();
+  const [busyMessage, setBusyMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [discoveredItems, setDiscoveredItems] = useState<DiscoveredSourceItem[]>([]);
+  const [discoveryAccess, setDiscoveryAccess] = useState<SourceAccessState>("granted");
 
-  const handleTriggerPicker = async () => {
+  const ensureApiSession = useCallback(async () => {
+    const token = await getGallerySessionToken();
+    if (token) return true;
+    Alert.alert(
+      "Gallery API unreachable",
+      `This phone cannot reach ${getApiBaseUrl()}.\n\n` +
+        "1. Start Docker Compose on your computer\n" +
+        "2. Run: adb reverse tcp:3001 tcp:3001\n" +
+        "   or set your computer's Tailscale/LAN URL in Settings → API server",
+    );
+    return false;
+  }, []);
+
+  const handleConnectDrive = useCallback(async () => {
     try {
-      // In web/desktop or runtime where document picker is used, pickCanonicalImport parses and merges
-      // We can also connect pickDocument adapter
-      await reloadFromCache();
-    } catch {
-      // safe fallback
+      setBusyMessage("Opening Google Drive consent…");
+      setStatusMessage(null);
+      if (!(await ensureApiSession())) return;
+
+      const returnUri = Linking.createURL("/oauth/drive");
+      const { authorizationUrl } = await beginConnect.mutateAsync({ returnUri });
+      const result = await WebBrowser.openAuthSessionAsync(authorizationUrl, returnUri);
+      if (result.type === "success") {
+        setStatusMessage("Google Drive connected. Pull to refresh Sources after indexing.");
+      } else if (result.type === "cancel" || result.type === "dismiss") {
+        setStatusMessage("Google Drive connection cancelled.");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      Alert.alert(
+        "Drive connection failed",
+        `${message}\n\nServer needs GOOGLE_DRIVE_OAUTH_CLIENT_ID/SECRET and a reachable API.`,
+      );
+    } finally {
+      setBusyMessage(null);
     }
-  };
+  }, [beginConnect, ensureApiSession]);
+
+  const handleBrowseLocal = useCallback(async () => {
+    try {
+      setBusyMessage("Scanning device media…");
+      setStatusMessage(null);
+      const adapter = await createExpoMediaLibraryAdapter();
+      const page = await discoverLocalMediaSources(adapter);
+      setDiscoveryAccess(page.accessState);
+      setDiscoveredItems(page.items);
+      if (page.accessState === "denied") {
+        setStatusMessage("Media permission denied. Enable Photos access to browse local files.");
+      } else if (page.items.length === 0) {
+        setStatusMessage("No local media found yet. Try Import canonical JSON for Extract exports.");
+      } else {
+        setStatusMessage(`Found ${page.items.length} local item(s) on this device.`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      Alert.alert("Local browse failed", message);
+    } finally {
+      setBusyMessage(null);
+    }
+  }, []);
+
+  const handleImportCanonical = useCallback(async () => {
+    try {
+      setBusyMessage("Opening file picker…");
+      setStatusMessage(null);
+      const picker = await createExpoCanonicalImportPicker();
+      const batch = await pickCanonicalImport(picker);
+      if (!batch) {
+        setStatusMessage("Import cancelled.");
+        return;
+      }
+      setBusyMessage("Merging canonical import…");
+      await importCanonicalBatch(batch);
+      await reloadFromCache();
+      setStatusMessage(
+        `Imported ${batch.assets.length} asset(s) into the on-device catalogue cache.`,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      Alert.alert("Canonical import failed", message);
+    } finally {
+      setBusyMessage(null);
+    }
+  }, [importCanonicalBatch, reloadFromCache]);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
@@ -26,8 +119,13 @@ export default function SourcesRoute() {
           onImportSuccess={() => {
             void reloadFromCache();
           }}
-          onTriggerPicker={handleTriggerPicker}
-          onConnectDrive={startOAuthLogin}
+          onTriggerPicker={handleImportCanonical}
+          onConnectDrive={handleConnectDrive}
+          onBrowseLocal={handleBrowseLocal}
+          discoveredItems={discoveredItems}
+          discoveryAccess={discoveryAccess}
+          busyMessage={busyMessage}
+          statusMessage={statusMessage}
         />
       </View>
     </SafeAreaView>

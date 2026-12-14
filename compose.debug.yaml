@@ -1,0 +1,11 @@
+# Debug override: attach Node inspector to the built API server.
+#   docker compose -f compose.yaml -f compose.debug.yaml up -d --build
+services:
+  web:
+    environment:
+      NODE_ENV: development
+      AI_GATEWAY_URL: http://ai:8000
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-3001}:3000"
+      - "127.0.0.1:9229:9229"
+    command: ["node", "--inspect=0.0.0.0:9229", "dist/index.mjs"]
