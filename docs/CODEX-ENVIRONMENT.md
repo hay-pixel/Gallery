@@ -4,7 +4,7 @@ These instructions configure the screen under Codex Settings → Worktrees → L
 
 ## Prerequisites
 
-Bash, uv, Node 22+, and Corepack or pnpm 9.12.0. Python tests use fixture backends; setup does not download Torch models, install Ollama, or create MySQL.
+Bash and a usable Node/npm and Python/venv toolchain (or existing uv and pnpm). The installer bootstraps missing supported versions locally. Python tests use fixture backends; setup does not download Torch models, install Ollama, or create MySQL.
 
 The scripts support Linux/macOS Unix environments. They are not native PowerShell scripts. On Windows, use a WSL2 project/terminal; do not paste Bash into the Windows PowerShell override. Windows-native Extract/Gallery setup can instead use the individual commands in the root README, but that path has not been verified here.
 
@@ -12,7 +12,7 @@ The scripts support Linux/macOS Unix environments. They are not native PowerShel
 
 - **Name:** Gallery development
 - **Setup script** (Default for Unix, or Linux override):
-  `bash scripts/codex/environment.sh setup`
+  `bash scripts/codex/install.sh`
 - **Cleanup script:** leave empty. No automatic deletion, database removal, shared-service shutdown, or tmux cleanup is needed.
 - **Test action:** `bash scripts/codex/environment.sh test`
 - **Build action:** `bash scripts/codex/environment.sh build`
@@ -27,10 +27,14 @@ The app generates its .codex configuration when you click Save. This change prov
 
 Installs only this product's development dependencies and, for Node apps, builds the existing server/application. It is safe to rerun without wiping local runtime data. Tests are separate actions, so new worktrees are not blocked by live provider authentication.
 
-Secrets are not copied from another checkout. Supply private .env/runtime settings separately; see the root README. AWS login is machine/profile state outside Git, not something to automate in every worktree setup. Setup creates no AWS resources and does not deploy an application.
+Secrets are not copied from another checkout. Supply private .env/runtime settings separately; see the root README. No AWS login or infrastructure is required. Setup does not deploy an application.
 
 Ollama, Google OAuth, real model caches, production databases, and authenticated agent CLIs are separate runtime setup steps. The Test action proves the development baseline, not live deployment readiness.
 
 ## Desktop versus this workspace
 
 The scripts are prepared in this remote workspace. If your desktop project is a different checkout, it needs these files before the commands will work. Saving in the desktop UI is still a user step. Local environments and their generated .codex files are documented at https://developers.openai.com/codex/app/local-environments/.
+
+## Startup and edge rebuild
+
+Run `bash scripts/codex/start.sh status` for a read-only readiness report; invoke `$gallery-start` in Codex for repository guidance. Optional edge setup: `bash scripts/codex/install.sh --edge --model`. See [Edge rebuild](EDGE-REBUILD.md). The generated desktop TOML is intentionally unchanged; use the new setup command in the UI if desired.
