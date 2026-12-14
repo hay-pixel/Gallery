@@ -13,6 +13,7 @@ import {
 import { AssetCard } from "../../components/catalogue/asset-card";
 import { browseCatalogue } from "../../lib/catalogue/browse";
 import type { CatalogueAssetView } from "../../lib/catalogue/types";
+import { edgeRuntime, type NaturalSearchResponse } from "../../lib/edge/edge-runtime";
 import { FIXTURE_FILES, askArchive as localAskArchive } from "../../lib/pixeldrive";
 import { trpc } from "../../lib/trpc";
 
@@ -34,24 +35,39 @@ const SUGGESTED_PROMPTS = [
   "Find weekend memes",
 ];
 
+function formatMomentMs(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
 export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"Browse" | "Ask">("Browse");
+  const [mode, setMode] = useState<"Smart" | "Browse" | "Ask">("Browse");
   const [filter, setFilter] = useState("All");
   const [aiResult, setAiResult] = useState<AIResult | null>(null);
   const [isAsking, setIsAsking] = useState(false);
+  const [semanticResponse, setSemanticResponse] = useState<NaturalSearchResponse | null>(null);
+  const [isSearchingSemantic, setIsSearchingSemantic] = useState(false);
 
   let askMutation: any = null;
   try {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
     askMutation = trpc.ai.askArchive.useMutation();
   } catch {
     askMutation = null;
   }
 
-  const categories = ["All", "Photos", "Videos", "Documents", "Writing", "Memes"];
+  const categories = ["All", "Photos", "Videos", "Audio", "Documents", "Writing", "Memes"];
+  const viewsById = useMemo(() => new Map(views.map((v) => [v.asset.asset_id, v])), [views]);
 
   const results = useMemo(() => {
+    if (filter === "Audio") {
+      return browseCatalogue(
+        views.filter((v) => v.asset.mime_type.startsWith("audio/")),
+        query,
+      );
+    }
     return browseCatalogue(views, query, {
       category: filter === "All" ? undefined : filter,
     });
@@ -62,6 +78,26 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
     const idSet = new Set(aiResult.supporting_assets.map((a) => a.asset_id));
     return views.filter((v) => idSet.has(v.asset.asset_id));
   }, [views, aiResult]);
+
+  const handleSmartSearch = async (textOverride?: string) => {
+    const q = (textOverride ?? query).trim();
+    if (!q) return;
+    if (textOverride) setQuery(textOverride);
+    setIsSearchingSemantic(true);
+    try {
+      const resp = await edgeRuntime.searchNaturalLanguage(q, ["image", "audio", "video"], 20);
+      setSemanticResponse(resp);
+    } catch (err) {
+      setSemanticResponse({
+        available: false,
+        source: "unavailable",
+        reason: err instanceof Error ? err.message : String(err),
+        hits: [],
+      });
+    } finally {
+      setIsSearchingSemantic(false);
+    }
+  };
 
   const handleAsk = async (questionText?: string) => {
     const q = (questionText ?? query).trim();
@@ -86,27 +122,23 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
         });
         return;
       }
-      throw new Error("tRPC client unavailable");
+      throw new Error("Optional Ollama server not connected");
     } catch (error) {
-      // Offline fallback: grounded synthesis from catalogue fixture records
       try {
         const local = localAskArchive(FIXTURE_FILES, q);
         setAiResult({
           answer: local.answer,
           supporting_assets: local.citations.map((id) => ({ asset_id: id })),
           limitations: [
-            "Generated via offline local synthesis.",
-            "Live Ask AI needs Docker Compose + a reachable API (Settings → API server).",
+            "Optional Ollama reasoning is offline; showing local deterministic synthesis.",
+            "On-device EmbeddingGemma 2 search and catalogue browse work without any server.",
             error instanceof Error ? error.message : String(error),
           ],
         });
       } catch {
         setAiResult({
-          answer: "Unable to process archive query at this time. Deterministic search remains active.",
-          limitations: [
-            "Network unavailable and local synthesis failed.",
-            "Start Compose and set Settings → API server, or run adb reverse tcp:3001 tcp:3001.",
-          ],
+          answer: "Optional Ollama reasoning is offline. Deterministic browse remains active.",
+          limitations: ["Configure an optional self-hosted server in Settings for Ollama chat."],
         });
       }
     } finally {
@@ -118,10 +150,23 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
     <View style={styles.container}>
       <Text style={styles.title}>Search</Text>
       <Text style={styles.subtitle}>
-        Start with catalogue browse. Ask the archive when you need broader synthesis.
+        Offline natural-language media search, deterministic browse, and optional Ollama reasoning.
       </Text>
 
       <View style={styles.modeToggle}>
+        <Pressable
+          onPress={() => setMode("Smart")}
+          style={[styles.toggleBtn, mode === "Smart" && styles.toggleBtnActive]}
+        >
+          <MaterialIcons
+            name="memory"
+            size={15}
+            color={mode === "Smart" ? "#50D4FF" : "#A8B4C8"}
+          />
+          <Text style={[styles.toggleText, mode === "Smart" && styles.toggleTextActive]}>
+            Offline AI
+          </Text>
+        </Pressable>
         <Pressable
           onPress={() => setMode("Browse")}
           style={[styles.toggleBtn, mode === "Browse" && styles.toggleBtnActive]}
@@ -132,7 +177,7 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
             color={mode === "Browse" ? "#50D4FF" : "#A8B4C8"}
           />
           <Text style={[styles.toggleText, mode === "Browse" && styles.toggleTextActive]}>
-            Catalogue browse
+            Browse
           </Text>
         </Pressable>
         <Pressable
@@ -145,14 +190,14 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
             color={mode === "Ask" ? "#50D4FF" : "#A8B4C8"}
           />
           <Text style={[styles.toggleText, mode === "Ask" && styles.toggleTextActive]}>
-            Ask AI
+            Ask (Optional)
           </Text>
         </Pressable>
       </View>
 
       <View style={styles.inputWrap}>
         <MaterialIcons
-          name={mode === "Browse" ? "search" : "auto-awesome"}
+          name={mode === "Smart" ? "memory" : mode === "Browse" ? "search" : "auto-awesome"}
           size={20}
           color="#50D4FF"
         />
@@ -160,15 +205,16 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
           value={query}
           onChangeText={setQuery}
           onSubmitEditing={() => {
-            if (mode === "Ask") {
-              void handleAsk();
-            }
+            if (mode === "Smart") void handleSmartSearch();
+            if (mode === "Ask") void handleAsk();
           }}
-          returnKeyType={mode === "Ask" ? "send" : "search"}
+          returnKeyType={mode === "Browse" ? "search" : "send"}
           placeholder={
-            mode === "Browse"
-              ? "Filter by name, tag, category..."
-              : "Ask a question about your archive..."
+            mode === "Smart"
+              ? "Describe a photo, sound, or video moment…"
+              : mode === "Browse"
+                ? "Filter by name, tag, category..."
+                : "Ask optional Ollama about your archive..."
           }
           placeholderTextColor="#A8B4C8"
           style={styles.input}
@@ -177,22 +223,24 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
           <Pressable
             onPress={() => {
               setQuery("");
-              if (mode === "Ask") {
-                setAiResult(null);
-              }
+              if (mode === "Ask") setAiResult(null);
+              if (mode === "Smart") setSemanticResponse(null);
             }}
             style={styles.inputAction}
           >
             <MaterialIcons name="close" size={18} color="#A8B4C8" />
           </Pressable>
         ) : null}
-        {mode === "Ask" && (
+        {(mode === "Ask" || mode === "Smart") && (
           <Pressable
-            onPress={() => void handleAsk()}
-            disabled={!query.trim() || isAsking}
+            onPress={() => {
+              if (mode === "Smart") void handleSmartSearch();
+              else void handleAsk();
+            }}
+            disabled={!query.trim() || isAsking || isSearchingSemantic}
             style={[
               styles.sendBtn,
-              (!query.trim() || isAsking) && styles.sendBtnDisabled,
+              (!query.trim() || isAsking || isSearchingSemantic) && styles.sendBtnDisabled,
             ]}
           >
             <MaterialIcons name="arrow-upward" size={18} color="#080D18" />
@@ -200,7 +248,96 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
         )}
       </View>
 
-      {mode === "Browse" ? (
+      {mode === "Smart" ? (
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.aiScroll}>
+          {isSearchingSemantic ? (
+            <View style={styles.thinkingCard}>
+              <ActivityIndicator size="large" color="#50D4FF" />
+              <Text style={styles.thinkingTitle}>Running EmbeddingGemma 2 On-Device</Text>
+              <Text style={styles.thinkingSub}>
+                Comparing 768-dimensional query vector against your local SQLite media index…
+              </Text>
+            </View>
+          ) : null}
+
+          {semanticResponse && !semanticResponse.available ? (
+            <View style={styles.limitationsBox}>
+              <MaterialIcons name="info-outline" size={16} color="#50D4FF" />
+              <Text style={styles.limitationsText}>
+                {semanticResponse.reason ??
+                  "On-device semantic index is not ready yet. Showing deterministic catalogue matches below."}
+              </Text>
+            </View>
+          ) : null}
+
+          {semanticResponse?.available && semanticResponse.hits.length > 0 ? (
+            <View style={styles.supportingSection}>
+              <Text style={styles.supportingTitle}>
+                On-Device EmbeddingGemma 2 Matches ({semanticResponse.hits.length})
+              </Text>
+              {semanticResponse.hits.map((hit) => {
+                const view = viewsById.get(hit.assetId);
+                return (
+                  <View key={`${hit.assetId}-${hit.segmentId ?? "whole"}`} style={styles.hitWrap}>
+                    <View style={styles.hitMetaRow}>
+                      <Text style={styles.hitBadge}>{hit.modality.toUpperCase()}</Text>
+                      <Text style={styles.hitScore}>
+                        Cosine {(hit.score * 100).toFixed(1)}%
+                      </Text>
+                      {hit.startMs != null && hit.endMs != null ? (
+                        <Text style={styles.hitMoment}>
+                          Moment {formatMomentMs(hit.startMs)}–{formatMomentMs(hit.endMs)}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {view ? (
+                      <AssetCard view={view} onPress={() => onSelectAsset?.(view)} />
+                    ) : (
+                      <Text style={styles.assetFallbackId} numberOfLines={1}>
+                        {hit.assetId}
+                      </Text>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+
+          {query.trim().length > 0 && !isSearchingSemantic ? (
+            <View style={styles.matchingSection}>
+              <Text style={styles.sectionTitle}>Deterministic Catalogue Matches ({results.length})</Text>
+              {results.slice(0, 8).map((item) => (
+                <AssetCard
+                  key={item.asset.asset_id}
+                  view={item}
+                  onPress={() => onSelectAsset?.(item)}
+                />
+              ))}
+            </View>
+          ) : (
+            <View style={styles.promptSection}>
+              <Text style={styles.promptHeader}>Natural-Language Offline Examples</Text>
+              <View style={styles.promptList}>
+                {[
+                  "sunset over the ocean",
+                  "acoustic guitar audio recording",
+                  "red car parked near beach",
+                  "printed fuel receipt",
+                ].map((prompt) => (
+                  <Pressable
+                    key={prompt}
+                    onPress={() => void handleSmartSearch(prompt)}
+                    style={styles.promptChip}
+                  >
+                    <MaterialIcons name="memory" size={14} color="#50D4FF" />
+                    <Text style={styles.promptText}>{prompt}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          )}
+        </ScrollView>
+      ) : mode === "Browse" ? (
         <>
           <ScrollView
             horizontal
@@ -250,10 +387,9 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.aiScroll}
         >
-          {/* Quick suggestions when no query or before asking */}
           {!aiResult && !isAsking ? (
             <View style={styles.promptSection}>
-              <Text style={styles.promptHeader}>Suggested Questions</Text>
+              <Text style={styles.promptHeader}>Suggested Questions (Optional Ollama)</Text>
               <View style={styles.promptList}>
                 {SUGGESTED_PROMPTS.map((prompt) => (
                   <Pressable
@@ -269,18 +405,16 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
             </View>
           ) : null}
 
-          {/* Loading spinner */}
           {isAsking ? (
             <View style={styles.thinkingCard}>
               <ActivityIndicator size="large" color="#50D4FF" />
-              <Text style={styles.thinkingTitle}>Consulting Ollama Archive Assistant</Text>
+              <Text style={styles.thinkingTitle}>Consulting Optional Ollama Assistant</Text>
               <Text style={styles.thinkingSub}>
                 Reasoning over local catalogue metadata, OCR transcripts, and visual descriptions...
               </Text>
             </View>
           ) : null}
 
-          {/* AI Result Card */}
           {aiResult ? (
             <View style={styles.aiResultCard}>
               <View style={styles.aiCardHeader}>
@@ -310,7 +444,6 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
                 </View>
               ) : null}
 
-              {/* Supporting Citations */}
               {supportingViews.length > 0 ? (
                 <View style={styles.supportingSection}>
                   <Text style={styles.supportingTitle}>
@@ -328,7 +461,6 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
             </View>
           ) : null}
 
-          {/* Grounded catalogue files matching current query words */}
           {query.trim().length > 0 && !isAsking ? (
             <View style={styles.matchingSection}>
               <Text style={styles.sectionTitle}>Catalogue Matches</Text>
@@ -375,7 +507,7 @@ const styles = StyleSheet.create({
   toggleBtn: {
     flex: 1,
     flexDirection: "row",
-    gap: 6,
+    gap: 5,
     paddingVertical: 8,
     alignItems: "center",
     justifyContent: "center",
@@ -455,6 +587,40 @@ const styles = StyleSheet.create({
   aiScroll: {
     paddingVertical: 14,
     gap: 16,
+  },
+  hitWrap: {
+    gap: 4,
+  },
+  hitMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 4,
+  },
+  hitBadge: {
+    color: "#080D18",
+    backgroundColor: "#50D4FF",
+    fontSize: 9,
+    fontWeight: "800",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  hitScore: {
+    color: "#56D49A",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  hitMoment: {
+    color: "#A78BFA",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  assetFallbackId: {
+    color: "#A8B4C8",
+    fontSize: 11,
+    fontFamily: "monospace",
+    paddingHorizontal: 4,
   },
   promptSection: {
     backgroundColor: "#11192C",
@@ -552,14 +718,15 @@ const styles = StyleSheet.create({
   limitationsBox: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 8,
     backgroundColor: "#17233B",
-    padding: 8,
+    padding: 10,
     borderRadius: 8,
   },
   limitationsText: {
     color: "#A8B4C8",
-    fontSize: 10,
+    fontSize: 11,
+    lineHeight: 16,
     flex: 1,
   },
   supportingSection: {

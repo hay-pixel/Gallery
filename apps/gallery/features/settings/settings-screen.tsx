@@ -16,6 +16,7 @@ import {
 } from "../../lib/api-base";
 import { COMPANION_TARGETS, deriveCompanionState } from "../../lib/launcher/companion";
 import type { GalleryCatalogueSnapshotV1 } from "../../lib/catalogue/types";
+import { ModelManagerCard } from "./model-manager-card";
 import { OllamaSettingsScreen } from "./ollama-settings-screen";
 
 export type SettingsScreenProps = {
@@ -67,12 +68,15 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Settings</Text>
-          <Text style={styles.subtitle}>Runtime independence and companion status</Text>
+          <Text style={styles.subtitle}>Offline AI model, vector index, and optional services</Text>
         </View>
         <View style={styles.iconCircle}>
           <MaterialIcons name="settings" size={20} color="#50D4FF" />
         </View>
       </View>
+
+      <Text style={styles.sectionTitle}>On-Device AI Model & Index</Text>
+      <ModelManagerCard />
 
       <Text style={styles.sectionTitle}>Companions</Text>
       <View style={styles.companionCard}>
@@ -93,12 +97,12 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>API server</Text>
+      <Text style={styles.sectionTitle}>Optional Self-Hosted API Server</Text>
       <View style={styles.infoCard}>
         <Text style={styles.infoLine}>
-          Phone apps cannot start Docker. Point this at the host that runs Compose
-          (Tailscale/LAN URL), or use `adb reverse tcp:3001 tcp:3001` with
-          http://127.0.0.1:3001.
+          No remote server is required for offline browsing, media discovery, or on-device
+          EmbeddingGemma 2 search. Configure an optional self-hosted host only if you want
+          Google Drive OAuth or private Ollama reasoning.
         </Text>
         <TextInput
           value={apiBaseDraft}

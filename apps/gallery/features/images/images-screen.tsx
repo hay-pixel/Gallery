@@ -1,6 +1,7 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import React, { useMemo, useState } from "react";
 import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,36 +15,56 @@ export type ImagesScreenProps = {
   onSelectAsset?: (view: CatalogueAssetView) => void;
 };
 
+function resolvePreviewUri(view: CatalogueAssetView): string | null {
+  if (view.annotations.previewDataUri) return view.annotations.previewDataUri;
+  const loc = view.asset.storage_locator;
+  if (
+    view.asset.mime_type.startsWith("image/") &&
+    (loc.startsWith("file://") || loc.startsWith("content://") || loc.startsWith("data:image/"))
+  ) {
+    return loc;
+  }
+  return null;
+}
+
 export function ImagesScreen({ views, onSelectAsset }: ImagesScreenProps) {
   const [filter, setFilter] = useState<string>("All");
 
-  const images = useMemo(() => {
+  const mediaItems = useMemo(() => {
     return views.filter((view) => {
-      const isImg = view.asset.mime_type.startsWith("image/");
-      if (!isImg) return false;
+      const mime = view.asset.mime_type;
+      const isImg = mime.startsWith("image/");
+      const isVid = mime.startsWith("video/");
+      const isAud = mime.startsWith("audio/");
+      if (!isImg && !isVid && !isAud) return false;
+
       if (filter === "All") return true;
-      if (filter === "Photos") return view.annotations.kind === "Photo";
+      if (filter === "Photos") return isImg && view.annotations.kind !== "Meme";
+      if (filter === "Videos") return isVid;
+      if (filter === "Audio") return isAud;
       if (filter === "Memes") return view.annotations.kind === "Meme";
       if (filter === "Screenshots") {
-        return view.occurrences.some((occ) =>
-          occ.original_path.toLowerCase().includes("screenshot"),
+        return (
+          isImg &&
+          (view.occurrences.some((occ) => occ.original_path.toLowerCase().includes("screenshot")) ||
+            view.displayName.toLowerCase().includes("screenshot"))
         );
       }
       return true;
     });
   }, [views, filter]);
 
-  const categories = ["All", "Photos", "Screenshots", "Memes"];
+  const categories = ["All", "Photos", "Videos", "Audio", "Screenshots", "Memes"];
 
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.title}>Images</Text>
-          <Text style={styles.subtitle}>Canonical visuals without changing source files</Text>
+          <Text style={styles.title}>Images & Media</Text>
+          <Text style={styles.subtitle}>Canonical photos, videos, and audio without altering originals</Text>
         </View>
         <View style={styles.iconCircle}>
-          <MaterialIcons name="image" size={20} color="#50D4FF" />
+          <MaterialIcons name="perm-media" size={20} color="#50D4FF" />
         </View>
       </View>
 
@@ -62,36 +83,61 @@ export function ImagesScreen({ views, onSelectAsset }: ImagesScreenProps) {
       </ScrollView>
 
       <ScrollView contentContainerStyle={styles.grid}>
-        {images.length > 0 ? (
+        {mediaItems.length > 0 ? (
           <View style={styles.tileWrap}>
-            {images.map((item) => (
-              <Pressable
-                key={item.asset.asset_id}
-                onPress={() => onSelectAsset?.(item)}
-                style={styles.imageTile}
-              >
-                <View
-                  style={[
-                    styles.visual,
-                    { backgroundColor: item.annotations.previewColor ?? "#2F80ED" },
-                  ]}
+            {mediaItems.map((item) => {
+              const previewUri = resolvePreviewUri(item);
+              const isVideo = item.asset.mime_type.startsWith("video/");
+              const isAudio = item.asset.mime_type.startsWith("audio/");
+              const fallbackIcon = isVideo ? "videocam" : isAudio ? "audiotrack" : "image";
+              return (
+                <Pressable
+                  key={item.asset.asset_id}
+                  onPress={() => onSelectAsset?.(item)}
+                  style={styles.imageTile}
                 >
-                  <MaterialIcons name="image" size={32} color="#FFFFFF" />
-                </View>
-                <View style={styles.tileInfo}>
-                  <Text style={styles.tileName} numberOfLines={1}>
-                    {item.displayName}
-                  </Text>
-                  <Text style={styles.tileMeta}>{item.annotations.category ?? "Photos"}</Text>
-                </View>
-              </Pressable>
-            ))}
+                  <View
+                    style={[
+                      styles.visual,
+                      {
+                        backgroundColor:
+                          item.annotations.previewColor ??
+                          (isVideo ? "#4C1D95" : isAudio ? "#065F46" : "#2F80ED"),
+                      },
+                    ]}
+                  >
+                    {previewUri ? (
+                      <Image
+                        source={{ uri: previewUri }}
+                        style={styles.thumbnail}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <MaterialIcons name={fallbackIcon} size={32} color="#FFFFFF" />
+                    )}
+                    {isVideo || isAudio ? (
+                      <View style={styles.mediaBadge}>
+                        <Text style={styles.mediaBadgeText}>{isVideo ? "VIDEO" : "AUDIO"}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View style={styles.tileInfo}>
+                    <Text style={styles.tileName} numberOfLines={1}>
+                      {item.displayName}
+                    </Text>
+                    <Text style={styles.tileMeta}>
+                      {item.annotations.category ?? (isVideo ? "Videos" : isAudio ? "Audio" : "Photos")}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         ) : (
           <View style={styles.empty}>
             <MaterialIcons name="image-not-supported" size={32} color="#A8B4C8" />
-            <Text style={styles.emptyTitle}>No images match this filter</Text>
-            <Text style={styles.emptySub}>Connect a source to discover more media.</Text>
+            <Text style={styles.emptyTitle}>No media matches this filter</Text>
+            <Text style={styles.emptySub}>Discover local device media or connect a source.</Text>
           </View>
         )}
       </ScrollView>
@@ -178,6 +224,25 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+  },
+  thumbnail: {
+    width: "100%",
+    height: "100%",
+  },
+  mediaBadge: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    backgroundColor: "rgba(8, 13, 24, 0.8)",
+    borderRadius: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  mediaBadgeText: {
+    color: "#50D4FF",
+    fontSize: 9,
+    fontWeight: "800",
   },
   tileInfo: {
     marginTop: 6,
@@ -207,4 +272,3 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 });
-

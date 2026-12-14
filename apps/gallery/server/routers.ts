@@ -81,6 +81,54 @@ export const appRouter = router({
       .query(async ({ input }) => {
         return aiGatewayClient.findVisuallySimilar(input.assetId, input.limit);
       }),
+    natural: sessionProcedure
+      .input(
+        z.object({
+          query: z.string().min(1).max(500),
+          modalities: z.array(z.enum(["image", "audio", "video"])).optional(),
+          limit: z.number().int().min(1).max(50).default(20),
+          filters: z.record(z.string(), z.unknown()).optional(),
+        }),
+      )
+      .query(async ({ input }) => {
+        try {
+          return await aiGatewayClient.searchNatural(
+            input.query,
+            input.modalities ?? ["image", "audio", "video"],
+            input.limit,
+            input.filters,
+          );
+        } catch (err) {
+          return {
+            available: false,
+            results: [],
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }),
+    albums: sessionProcedure.query(async () => {
+      try {
+        return await aiGatewayClient.getSmartAlbums();
+      } catch (err) {
+        return {
+          available: false,
+          albums: [],
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }),
+    modelStatus: publicProcedure.query(async () => {
+      try {
+        return await aiGatewayClient.getModelStatus();
+      } catch (err) {
+        return {
+          available: false,
+          artifact: null,
+          active_provider: null,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }),
   }),
   catalogue: router({
     files: sessionProcedure.query(async () => {

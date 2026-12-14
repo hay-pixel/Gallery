@@ -210,6 +210,30 @@ export class AIGatewayClient {
       body: JSON.stringify({ path: exportPath, source_id: sourceId }),
     });
   }
+
+  async searchNatural(
+    query: string,
+    modalities: string[] = ["image", "audio", "video"],
+    limit: number = 20,
+    filters?: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("/search/natural", {
+      method: "POST",
+      body: JSON.stringify({ query, modalities, limit, filters }),
+    });
+  }
+
+  async getSmartAlbums(): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("/search/albums", {
+      method: "GET",
+    });
+  }
+
+  async getModelStatus(): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("/models/status", {
+      method: "GET",
+    });
+  }
 }
 
 export const aiGatewayClient = new AIGatewayClient();
