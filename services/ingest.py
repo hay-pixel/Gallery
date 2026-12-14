@@ -59,9 +59,18 @@ def guess_mime_type(path: Path | str) -> str:
         ".png": "image/png",
         ".gif": "image/gif",
         ".webp": "image/webp",
+        ".heic": "image/heic",
         ".svg": "image/svg+xml",
         ".mp4": "video/mp4",
         ".mov": "video/quicktime",
+        ".mkv": "video/x-matroska",
+        ".webm": "video/webm",
+        ".wav": "audio/wav",
+        ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4",
+        ".flac": "audio/flac",
+        ".ogg": "audio/ogg",
+        ".aac": "audio/aac",
         ".pdf": "application/pdf",
         ".txt": "text/plain",
         ".md": "text/markdown",
@@ -159,9 +168,11 @@ class IngestService:
         *,
         analysis_service: Any = None,
         search_service: Any = None,
+        multimodal_indexer: Any = None,
     ) -> None:
         self.analysis_service = analysis_service
         self.search_service = search_service
+        self.multimodal_indexer = multimodal_indexer
         self._known_assets: dict[str, CanonicalAssetRecord] = {}
         self._known_occurrences: dict[str, SourceOccurrenceRecord] = {}
 
@@ -247,6 +258,21 @@ class IngestService:
                 logger.warning("Failed to auto-analyse asset %s: %s", asset_id, exc)
 
         self._sync_metadata_index(asset)
+        if (
+            auto_analyse
+            and self.multimodal_indexer is not None
+            and is_new_asset
+            and mime_type.startswith(("image/", "audio/", "video/"))
+        ):
+            try:
+                self.multimodal_indexer.index_media_file(
+                    asset_id=asset_id,
+                    content_hash=content_hash,
+                    file_path=p,
+                    mime_type=mime_type,
+                )
+            except Exception as exc:
+                logger.warning("Failed to auto-embed asset %s: %s", asset_id, exc)
         return asset, occurrence, is_new_asset
 
     def _sync_metadata_index(self, asset: CanonicalAssetRecord) -> None:
@@ -278,6 +304,8 @@ class IngestService:
                 if asset.mime_type.startswith("image/")
                 else "Videos"
                 if asset.mime_type.startswith("video/")
+                else "Audio"
+                if asset.mime_type.startswith("audio/")
                 else "Documents"
             )
             doc = MetadataDocumentInput(

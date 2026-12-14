@@ -26,9 +26,14 @@ from ollama_service import (  # type: ignore[import-untyped]
     create_default_tool_registry,
 )
 from search_service import (  # type: ignore[import-untyped]
+    EmbeddingProvider,
     FeatureProfile,
+    IndexUnavailableError,
+    LiteRTEmbeddingProvider,
     MetadataDocumentInput,
+    MultimodalMediaIndexer,
     VisualSearchService,
+    verify_model_artifact,
     visual_feature_input_from_analysis,
 )
 
@@ -48,10 +53,22 @@ class AIGatewayState:
         analysis_root: str | Path = "/tmp/gallery_analysis",
         search_db_path: str | Path = "/tmp/gallery_search.sqlite3",
         ollama_host: str = "http://127.0.0.1:11434",
+        embedding_provider: EmbeddingProvider | None = None,
+        enable_edge_embeddings: bool = False,
     ) -> None:
         self.analysis_root = Path(analysis_root)
         self.search_db_path = Path(search_db_path)
         self.ollama_host = ollama_host
+        self.embedding_provider: EmbeddingProvider | None = embedding_provider
+        self._owns_embedding_provider = False
+
+        if self.embedding_provider is None and enable_edge_embeddings:
+            try:
+                self.embedding_provider = LiteRTEmbeddingProvider()
+                self._owns_embedding_provider = True
+            except Exception as exc:
+                logger.warning("Edge EmbeddingGemma 2 provider unavailable: %s", exc)
+                self.embedding_provider = None
 
         try:
             from analysis_service.service import AnalysisService  # type: ignore[import-untyped]
@@ -61,7 +78,16 @@ class AIGatewayState:
             self.analysis = None
 
         self.search = VisualSearchService(self.search_db_path)
-        self.ingest = IngestService(analysis_service=self.analysis, search_service=self.search)
+        self.multimodal_indexer: MultimodalMediaIndexer | None = (
+            MultimodalMediaIndexer(self.search, self.embedding_provider)
+            if self.embedding_provider is not None
+            else None
+        )
+        self.ingest = IngestService(
+            analysis_service=self.analysis,
+            search_service=self.search,
+            multimodal_indexer=self.multimodal_indexer,
+        )
 
         def _doc_to_context(doc: MetadataDocumentInput, source: str = "search") -> AssetContext:
             return AssetContext(
@@ -161,6 +187,8 @@ class AIGatewayState:
         self.ollama = OllamaService(host=self.ollama_host, tools=tools)
 
     def close(self) -> None:
+        if self._owns_embedding_provider and self.embedding_provider is not None:
+            self.embedding_provider.close()
         self.search.close()
 
 
@@ -191,12 +219,39 @@ class AIGatewayRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/health":
             ollama_health = self.gateway.ollama.health()
+            embedding_desc = (
+                self.gateway.embedding_provider.descriptor.to_dict()
+                if self.gateway.embedding_provider is not None
+                else None
+            )
             self._send_json(HTTPStatus.OK, {
                 "status": "ok",
                 "analysis_service": True,
                 "search_service": True,
                 "ingest_service": True,
+                "edge_embeddings": embedding_desc,
                 "ollama": ollama_health.to_dict(),
+            })
+            return
+        if self.path == "/models/status":
+            artifact = verify_model_artifact(compute_digest=False)
+            self._send_json(HTTPStatus.OK, {
+                "artifact": artifact.to_dict(),
+                "active_provider": (
+                    self.gateway.embedding_provider.descriptor.to_dict()
+                    if self.gateway.embedding_provider is not None
+                    else None
+                ),
+            })
+            return
+        if self.path == "/search/albums":
+            if self.gateway.multimodal_indexer is None:
+                self._send_json(HTTPStatus.OK, {"albums": [], "available": False})
+                return
+            albums = self.gateway.multimodal_indexer.build_smart_albums()
+            self._send_json(HTTPStatus.OK, {
+                "albums": [a.to_dict() for a in albums],
+                "available": True,
             })
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Endpoint not found"})
@@ -243,20 +298,76 @@ class AIGatewayRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, page.to_dict())
                 return
 
+            if self.path == "/search/natural":
+                query = str(payload.get("query", "")).strip()
+                if not query:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Query is required"})
+                    return
+                if self.gateway.multimodal_indexer is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
+                        "error": "Embedding provider not active",
+                        "available": False,
+                        "results": [],
+                    })
+                    return
+                filters = payload.get("filters")
+                modalities = payload.get("modalities") or ["image", "audio", "video"]
+                limit = int(payload.get("limit", 20))
+                matches = self.gateway.multimodal_indexer.search_natural_language(
+                    query,
+                    filters=filters if isinstance(filters, dict) else None,
+                    modalities=modalities,
+                    limit=limit,
+                )
+                self._send_json(HTTPStatus.OK, {
+                    "available": True,
+                    "provider": self.gateway.multimodal_indexer.provider.descriptor.to_dict(),
+                    "results": [m.to_dict() for m in matches],
+                })
+                return
+
+            if self.path == "/index/media":
+                if self.gateway.multimodal_indexer is None:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
+                        "error": "Embedding provider not active",
+                    })
+                    return
+                asset_id = str(payload.get("asset_id", "")).strip()
+                storage_locator = str(payload.get("storage_locator", "")).strip()
+                mime_type = str(payload.get("mime_type", "")).strip()
+                summary = self.gateway.multimodal_indexer.index_media_file(
+                    asset_id=asset_id,
+                    content_hash=asset_id,
+                    file_path=storage_locator,
+                    mime_type=mime_type,
+                )
+                self._send_json(HTTPStatus.OK, summary.to_dict())
+                return
+
             if self.path == "/search/similar":
                 asset_id = str(payload.get("asset_id", "")).strip()
                 limit = int(payload.get("limit", 20))
-                # Build profile
-                profile = FeatureProfile(
-                    feature_type="image_embedding",
-                    feature_model_id="torchvision/resnet18",
-                    feature_model_version="imagenet1k_v1",
-                    feature_extractor_revision="torchvision-resnet18-preclassifier-512-l2-v1",
-                    dimensions=512,
-                    similarity_family="cosine",
-                    normalization={"kind": "l2", "applied": True},
-                )
-                results = self.gateway.search.find_visually_similar(asset_id, profile, limit=limit)
+                modality = str(payload.get("modality", "image")).strip()
+                results = []
+                if self.gateway.multimodal_indexer is not None:
+                    try:
+                        results = self.gateway.multimodal_indexer.find_visually_similar(
+                            asset_id, modality=modality, limit=limit
+                        )
+                    except (IndexUnavailableError, Exception):
+                        results = []
+                if not results:
+                    # Fallback to legacy image-v1 ResNet-18 profile
+                    profile = FeatureProfile(
+                        feature_type="image_embedding",
+                        feature_model_id="torchvision/resnet18",
+                        feature_model_version="imagenet1k_v1",
+                        feature_extractor_revision="torchvision-resnet18-preclassifier-512-l2-v1",
+                        dimensions=512,
+                        similarity_family="cosine",
+                        normalization={"kind": "l2", "applied": True},
+                    )
+                    results = self.gateway.search.find_visually_similar(asset_id, profile, limit=limit)
                 self._send_json(HTTPStatus.OK, {
                     "results": [
                         {
@@ -265,6 +376,7 @@ class AIGatewayRequestHandler(BaseHTTPRequestHandler):
                             "relationship": r.relationship_type,
                             "analysis_id": r.analysis_id,
                             "analysis_result_id": r.analysis_result_id,
+                            "model": r.profile.to_dict(),
                         }
                         for r in results
                     ]
@@ -339,12 +451,16 @@ def run_gateway_server(
     analysis_root: str | Path = "/tmp/gallery_analysis",
     search_db_path: str | Path = "/tmp/gallery_search.sqlite3",
     ollama_host: str = "http://127.0.0.1:11434",
+    embedding_provider: EmbeddingProvider | None = None,
+    enable_edge_embeddings: bool = False,
 ) -> ThreadingHTTPServer:
     """Instantiate and bind the private AI Gateway server."""
     state = AIGatewayState(
         analysis_root=analysis_root,
         search_db_path=search_db_path,
         ollama_host=ollama_host,
+        embedding_provider=embedding_provider,
+        enable_edge_embeddings=enable_edge_embeddings,
     )
     server = ThreadingHTTPServer((host, port), AIGatewayRequestHandler)
     server.gateway_state = state  # type: ignore[attr-defined]
