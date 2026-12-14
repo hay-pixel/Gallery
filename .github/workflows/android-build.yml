@@ -1,0 +1,73 @@
+name: Android ARM64 Build (Galaxy S23 Ultra Target)
+
+on:
+  push:
+    branches: [main, "codex/**"]
+    paths:
+      - "apps/gallery/**"
+      - ".github/workflows/android-build.yml"
+  pull_request:
+    paths:
+      - "apps/gallery/**"
+      - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-arm64-debug:
+    # Runs on x86-64 because Android SDK build-tools (aapt2, NDK) ship Linux x86-64 host binaries,
+    # while cross-compiling the APK native libraries for arm64-v8a (Samsung Galaxy S23 Ultra SM8550).
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/gallery
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "9.12.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: apps/gallery/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: TypeScript & Vitest checks
+        run: |
+          pnpm check
+          pnpm test
+
+      - name: Generate native Android project via Expo Prebuild
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Verify gallery-edge-litert autolinking
+        run: npx expo-modules-autolinking resolve --platform android | grep -q "gallery-edge-litert"
+
+      - name: Assemble ARM64 Debug APK (LiteRT-LM + EmbeddingGemma 2 bridge)
+        working-directory: apps/gallery/android
+        run: ./gradlew :app:assembleDebug --no-daemon -PreactNativeArchitectures=arm64-v8a
+
+      - name: Upload ARM64 Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-android-arm64-debug-apk
+          path: apps/gallery/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
