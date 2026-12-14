@@ -30,5 +30,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install media test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffprobe -version
       - run: python -m pip install -e 'services/analysis[test]' -e 'services/search[test]' -e 'services/ollama[test]'
       - run: python -m pytest services/analysis/tests services/search/tests services/ollama/tests tests/integration

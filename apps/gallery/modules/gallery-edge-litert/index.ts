@@ -123,7 +123,7 @@ export function getGalleryEdgeLiteRTModule(): GalleryEdgeLiteRTNativeInterface |
   }
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const core = require("expo-modules-core") as {
+    const core = require("expo") as {
       requireOptionalNativeModule?: <T>(name: string) => T | null;
     };
     cachedModule = core.requireOptionalNativeModule?.<GalleryEdgeLiteRTNativeInterface>(

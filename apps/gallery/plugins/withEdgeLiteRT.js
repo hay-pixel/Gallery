@@ -5,7 +5,7 @@
  *
  * Preserves read-only media permissions and never enables global cleartext traffic.
  */
-const { withAndroidManifest, withAppBuildGradle } = require("@expo/config-plugins");
+const { withAndroidManifest, withAppBuildGradle } = require("expo/config-plugins");
 
 const NATIVE_LIBS = [
   "libvndksupport.so",
