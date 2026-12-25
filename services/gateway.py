@@ -356,7 +356,7 @@ class AIGatewayRequestHandler(BaseHTTPRequestHandler):
                         )
                     except (IndexUnavailableError, Exception):
                         results = []
-                if not results:
+                if not results and modality == "image":
                     # Fallback to legacy image-v1 ResNet-18 profile
                     profile = FeatureProfile(
                         feature_type="image_embedding",
@@ -372,6 +372,9 @@ class AIGatewayRequestHandler(BaseHTTPRequestHandler):
                     "results": [
                         {
                             "asset_id": r.asset_id,
+                            "content_hash": r.content_hash,
+                            "index_id": r.profile.index_id,
+                            "modality": modality,
                             "score": r.score,
                             "relationship": r.relationship_type,
                             "analysis_id": r.analysis_id,
@@ -474,6 +477,7 @@ def main() -> None:
     parser.add_argument("--analysis-root", default="/tmp/gallery_analysis", help="Root directory for analysis records")
     parser.add_argument("--search-db", default="/tmp/gallery_search.sqlite3", help="Path to SQLite search database")
     parser.add_argument("--ollama-host", default="http://127.0.0.1:11434", help="URL of Ollama daemon")
+    parser.add_argument("--enable-edge-embeddings", action="store_true", help="Enable verified server-side LiteRT embeddings")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -485,6 +489,7 @@ def main() -> None:
         analysis_root=args.analysis_root,
         search_db_path=args.search_db,
         ollama_host=args.ollama_host,
+        enable_edge_embeddings=args.enable_edge_embeddings,
     )
     try:
         server.serve_forever()

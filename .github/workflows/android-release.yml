@@ -46,18 +46,8 @@ jobs:
       - run: pnpm check && pnpm test && pnpm build
         env:
           EXPO_PUBLIC_GALLERY_PROFILE: local
-      - name: Clean Expo generation for production
-        env:
-          CI: '1'
-        run: |
-          pnpm exec expo prebuild --platform android --no-install --clean
-          pnpm exec expo-modules-autolinking resolve --platform android --json > "$RUNNER_TEMP/modules.json"
-          jq -e 'any(.modules[].projects[]?.modules[]?; . == "com.ollamabinsaden.gallery.edge.GalleryEdgeLiteRTModule")' "$RUNNER_TEMP/modules.json"
-          grep -F 'cleartextTrafficPermitted="false"' android/app/src/main/res/xml/network_security_config.xml
-          ! grep -F 'cleartextTrafficPermitted="true"' android/app/src/main/res/xml/network_security_config.xml
-      - name: Build embedded ARM64 release bundle
-        working-directory: apps/gallery/android
-        run: ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+      - name: Build server-first ARM64 release bundle
+        run: bash scripts/build-hosted-android.sh
       - name: Sign with persistent operator key and verify
         env:
           GALLERY_KEYSTORE_B64: ${{ secrets.GALLERY_KEYSTORE_B64 }}

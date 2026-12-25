@@ -1,0 +1,59 @@
+name: Gallery server-first ARM64 test APK
+on:
+  push:
+    branches: ["codex/server-first-testing"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gallery-hosted-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  hosted-android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/gallery
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "9.12.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: apps/gallery/pnpm-lock.yaml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check && pnpm test && pnpm build
+      - name: Assemble hosted-only test APK
+        env:
+          EXPO_PUBLIC_GALLERY_PROFILE: hosted-test
+        run: bash scripts/build-hosted-android.sh
+      - name: Verify separate package, signature, ARM64 and absence of native inference
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.ollamabinsaden.gallery.test'"
+          "$tools/aapt" dump permissions "$apk" > "$RUNNER_TEMP/permissions"
+          if grep -F android.permission.WRITE_EXTERNAL_STORAGE "$RUNNER_TEMP/permissions"; then exit 1; fi
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/entries"
+          grep -Fx assets/index.android.bundle "$RUNNER_TEMP/entries"
+          if grep -iE 'litertlm.*\.so$' "$RUNNER_TEMP/entries"; then exit 1; fi
+          test "$(awk -F/ '/^lib\// { print $2 }' "$RUNNER_TEMP/entries" | sort -u)" = arm64-v8a
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery-server-first-arm64-test-apk
+          path: apps/gallery/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14

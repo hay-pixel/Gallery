@@ -3,16 +3,18 @@ import "./scripts/load-env.js";
 import type { ExpoConfig } from "expo/config";
 
 const production = process.env.EXPO_PUBLIC_GALLERY_PROFILE === "production";
+const remoteInference = production || process.env.EXPO_PUBLIC_GALLERY_PROFILE === "hosted-test";
 if (production) {
   const url = new URL(process.env.EXPO_PUBLIC_API_BASE_URL ?? "");
   if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash || url.port || !url.hostname.includes(".") || /^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(url.hostname)) throw new Error("Production requires a public HTTPS API origin");
 }
 
-const bundleId = "com.ollamabinsaden.gallery";
+const hostedTest = process.env.EXPO_PUBLIC_GALLERY_PROFILE === "hosted-test";
+const bundleId = hostedTest ? "com.ollamabinsaden.gallery.test" : "com.ollamabinsaden.gallery";
 const env = {
-  appName: "Ollamabinsaden Gallery",
+  appName: hostedTest ? "Gallery Test" : "Ollamabinsaden Gallery",
   appSlug: "ollamabinsaden-gallery",
-  scheme: "ollamabinsaden-gallery",
+  scheme: hostedTest ? "ollamabinsaden-gallery-test" : "ollamabinsaden-gallery",
   iosBundleId: bundleId,
   androidPackage: bundleId,
 };
@@ -77,7 +79,7 @@ const config: ExpoConfig = {
   },
   plugins: [
     "./plugins/withLocalhostCleartext.js",
-    "./plugins/withEdgeLiteRT.js",
+    ...(!remoteInference ? ["./plugins/withEdgeLiteRT.js"] : []),
     "expo-router",
     [
       "expo-audio",

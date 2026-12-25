@@ -1,3 +1,5 @@
+import { isRemoteInferenceGallery } from "../../lib/deployment-profile";
+
 export type NativeDeviceCapabilities = {
   platform: string;
   model: string;
@@ -118,6 +120,7 @@ export type GalleryEdgeLiteRTNativeInterface = {
 let cachedModule: GalleryEdgeLiteRTNativeInterface | null | undefined;
 
 export function getGalleryEdgeLiteRTModule(): GalleryEdgeLiteRTNativeInterface | null {
+  if (isRemoteInferenceGallery) return null; // Never initialise local inference on a hosted client.
   if (cachedModule !== undefined) {
     return cachedModule;
   }

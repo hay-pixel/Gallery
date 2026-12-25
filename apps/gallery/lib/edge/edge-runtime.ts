@@ -1,3 +1,5 @@
+import { isRemoteInferenceGallery } from "../deployment-profile";
+import { decodeRemoteHits, decodeRemoteNatural } from "./remote-search";
 import {
   getGalleryEdgeLiteRTModule,
   type NativeDeviceCapabilities,
@@ -14,14 +16,14 @@ import {
 
 export type NaturalSearchResponse = {
   available: boolean;
-  source: "native_litert" | "unavailable";
+  source: "native_litert" | "remote_server" | "unavailable";
   reason?: string;
   hits: NativeVectorHit[];
 };
 
 export type VisualSimilarResponse = {
   available: boolean;
-  source: "native_litert" | "unavailable";
+  source: "native_litert" | "remote_server" | "unavailable";
   reason?: string;
   hits: NativeVectorHit[];
 };
@@ -172,6 +174,13 @@ export class EdgeRuntimeController {
     modalities: ("image" | "audio" | "video")[] = ["image", "audio", "video"],
     limit = 20,
   ): Promise<NaturalSearchResponse> {
+    if (isRemoteInferenceGallery) {
+      try {
+        const { createTRPCClient } = await import("../trpc");
+        const result = await createTRPCClient().search.natural.query({ query, modalities, limit });
+        return { available: true, source: "remote_server", hits: decodeRemoteNatural(result) };
+      } catch { return { available: false, source: "unavailable", reason: "Server search unavailable. Confirm enrollment and worker readiness.", hits: [] }; }
+    }
     const mod = getGalleryEdgeLiteRTModule();
     if (!mod) {
       return {
@@ -216,6 +225,13 @@ export class EdgeRuntimeController {
     modality: "image" | "audio" | "video" = "image",
     limit = 12,
   ): Promise<VisualSimilarResponse> {
+    if (isRemoteInferenceGallery) {
+      try {
+        const { createTRPCClient } = await import("../trpc");
+        const result = await createTRPCClient().search.similar.query({ assetId, modality, limit });
+        return { available: true, source: "remote_server", hits: decodeRemoteHits(result.results) };
+      } catch { return { available: false, source: "unavailable", reason: "Server similarity index unavailable.", hits: [] }; }
+    }
     const mod = getGalleryEdgeLiteRTModule();
     if (!mod) {
       return {

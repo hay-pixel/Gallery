@@ -13,7 +13,7 @@ export function allowedDriveReturnUris() {
   if (process.env.NODE_ENV !== "production") configured.push("http://localhost:8081/oauth/drive", "http://127.0.0.1:8081/oauth/drive");
   return configured;
 }
-export function isAllowedDriveReturnUri(returnUri: string) { return allowedDriveReturnUris().includes(returnUri) || /^ollamabinsaden-gallery:\/\/oauth\/drive(?:\?.*)?$/i.test(returnUri) || (!isProductionDeployment() && /^exp:\/\/[^/]+\/--\/oauth\/drive(?:\?.*)?$/i.test(returnUri)); }
+export function isAllowedDriveReturnUri(returnUri: string) { return allowedDriveReturnUris().includes(returnUri) || (process.env.GALLERY_ALLOW_TEST_SCHEME === "1" && /^ollamabinsaden-gallery-test:\/\/oauth\/drive(?:\?.*)?$/i.test(returnUri)) || /^ollamabinsaden-gallery:\/\/oauth\/drive(?:\?.*)?$/i.test(returnUri) || (!isProductionDeployment() && /^exp:\/\/[^/]+\/--\/oauth\/drive(?:\?.*)?$/i.test(returnUri)); }
 function redirectResult(res: Response, returnUri: string, result: "connected" | "cancelled" | "error", sourceId?: number) { const target = new URL(returnUri); target.searchParams.set("drive", result); if (sourceId) target.searchParams.set("sourceId", String(sourceId)); res.redirect(302, target.toString()); }
 function pipe(upstream: globalThis.Response, res: Response) { res.status(upstream.status); for (const header of ["content-type", "content-length", "content-range", "accept-ranges", "cache-control"]) { const value = upstream.headers.get(header); if (value) res.setHeader(header, value); } if (!upstream.body) return res.end(); Readable.fromWeb(upstream.body as any).pipe(res); }
 

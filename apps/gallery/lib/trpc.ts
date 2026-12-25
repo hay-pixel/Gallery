@@ -20,13 +20,14 @@ export const trpc = createTRPCReact<AppRouter>();
  * Call this once in your app's root layout.
  */
 export function createTRPCClient() {
+  const origin = getApiBaseUrl();
   return trpc.createClient({
     links: [
       httpBatchLink({
-        url: `${getApiBaseUrl()}/api/trpc`,
+        url: `${origin}/api/trpc`,
         // tRPC v11: transformer MUST be inside httpBatchLink, not at root
         transformer: superjson,
-        async headers() { const token = await getGallerySessionToken(); return token ? { Authorization: `Bearer ${token}` } : {}; },
+        async headers() { const token = await getGallerySessionToken(origin); return token ? { Authorization: `Bearer ${token}` } : {}; },
         // Custom fetch to include credentials for cookie-based auth
         fetch(url, options) {
           return fetchWithTimeout(url, {

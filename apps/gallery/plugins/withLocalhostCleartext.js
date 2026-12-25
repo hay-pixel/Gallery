@@ -6,7 +6,7 @@ const {
 const fs = require("node:fs");
 const path = require("node:path");
 
-const production = process.env.EXPO_PUBLIC_GALLERY_PROFILE === "production";
+const production = ["production", "hosted-test"].includes(process.env.EXPO_PUBLIC_GALLERY_PROFILE);
 const NETWORK_SECURITY_CONFIG = production ? `<?xml version="1.0" encoding="utf-8"?>
 <network-security-config><base-config cleartextTrafficPermitted="false" /></network-security-config>
 ` : `<?xml version="1.0" encoding="utf-8"?>

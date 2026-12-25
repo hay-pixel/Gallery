@@ -78,11 +78,12 @@ export const appRouter = router({
       .input(
         z.object({
           assetId: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+          modality: z.enum(["image", "audio", "video"]).default("image"),
           limit: z.number().int().min(1).max(50).default(20),
         }),
       )
       .query(async ({ input }) => {
-        return aiGatewayClient.findVisuallySimilar(input.assetId, input.limit);
+        return aiGatewayClient.findVisuallySimilar(input.assetId, input.limit, input.modality);
       }),
     natural: sessionProcedure
       .input(

@@ -130,7 +130,7 @@ export function AssetDetailSheet({ view, onClose, onApproveReview }: AssetDetail
               ) : null}
               {similarResp?.available && similarResp.hits.length === 0 ? (
                 <Text style={styles.occLoc}>
-                  No indexed neighbors yet for this asset in the on-device SQLite vector index.
+                  No indexed neighbours yet for this asset in the active similarity index.
                 </Text>
               ) : null}
               {similarResp?.available && similarResp.hits.length > 0 ? (
