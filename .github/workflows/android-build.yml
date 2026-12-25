@@ -1,4 +1,4 @@
-name: Android ARM64 Build (Galaxy S23 Ultra Target)
+name: Android ARM64 local test build (debug signer)
 
 on:
   push:
@@ -87,7 +87,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: gallery-android-arm64-standalone-apk
+          name: gallery-local-arm64-test-apk-debug-signer
           path: apps/gallery/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14

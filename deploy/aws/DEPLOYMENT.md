@@ -1,166 +1,52 @@
-# Gallery AWS Deployment Guide (`ap-southeast-2`)
+# Gallery production deployment runbook
 
-This document defines the deployment architecture and operations for **Gallery with Ollama** in Amazon Web Services.
+This profile is a single-operator personal Gallery backend, not a public multi-tenant service. Use a dedicated Ubuntu 24.04 x86-64 EC2 in ap-southeast-2. Review project spend limits, selected region, disk/model sizing, and current instance before any paid changes. Do not reuse an old dynamic IP without verifying the instance ID. Optional infrastructure.yaml is a template only; use an existing suitable host instead where practical.
 
-- **AWS Project Profile:** `ollamabinsaden`
-- **Selected Region:** `ap-southeast-2` (Sydney)
-- **Host Target:** Single EC2 instance (Ubuntu 24.04 LTS or Amazon Linux 2023) with dedicated EBS volume for model weights and catalogue state.
+## 1. Prepare
 
----
+- Public DNS A record to a verified stable EC2 IP (Elastic IP or equivalent); domain owned by the operator. Caddy handles TLS automatically.
+- Security group: public TCP 80/443; SSH 22 from a specific approved administrative IP or private administrative access; no 3000/8002/8000/11434/3306 inbound. No broad SSH.
+- Attach dedicated encrypted EBS. On Nitro identify the actual EBS device with lsblk and /dev/disk/by-id, not a guessed /dev/nvme device. Never choose the root disk. Use the existing volume when it contains Gallery state.
+- Ensure sufficient CPU, RAM, disk and model storage after cost review. Ollama and real CPU ResNet-18 need adequate capacity.
 
-## 1. Security & Network Boundary
+## 2. Deploy
 
-```
-+--------------------------------------------------------------------------+
-| AWS EC2 Instance (ap-southeast-2)                                         |
-|                                                                          |
-|  [Public Internet]                                                       |
-|         │                                                                |
-|         ▼ Ports 80 / 443                                                 |
-|  ┌──────────────┐                                                        |
-|  │ Caddy / Nginx│ (SSL termination, rate limiting, static asset cache)  |
-|  └──────┬───────┘                                                        |
-|         │ proxy http://127.0.0.1:3000                                    |
-|         ▼                                                                |
-|  ┌─────────────────────────┐                                             |
-|  │ Node.js Server (Port 3000)│ (tRPC, Session auth, Drive OAuth)          |
-|  └──────────┬──────────────┘                                             |
-|             │ localhost HTTP                                             |
-|             ▼                                                            |
-|  ┌─────────────────────────────┐                                         |
-|  │ Python AI Gateway (Port 8000)│ (Analysis, Visual Search, Ingestion)   |
-|  └──────────┬──────────────────┘                                         |
-|             │ localhost HTTP                                             |
-|             ▼                                                            |
-|  ┌─────────────────────────────┐                                         |
-|  │ Private Ollama (Port 11434)  │ (Bounded reasoning, llama3.2)          |
-|  └─────────────────────────────┘                                         |
-+--------------------------------------------------------------------------+
-```
+On a trusted development machine, check out the integration branch and verify the remote SSH host-key fingerprint through an independent trusted channel; place its exact host key in known_hosts. From the repo root:
 
-### Security Group Inbound Rules:
-- **Port 443 (HTTPS):** `0.0.0.0/0` (Public web clients)
-- **Port 80 (HTTP):** `0.0.0.0/0` (Redirect to HTTPS)
-- **Port 22 (SSH):** Restricted to authorized administrative IPs or AWS Systems Manager (SSM) Session Manager.
-- **Ports 3000, 8000, 11434:** **NEVER EXPOSED** in the Security Group. Bound strictly to `127.0.0.1`.
-
----
-
-## 2. Storage & EBS Volume Mount
-
-All mutable and durable application state resides on an attached EBS volume mounted at `/var/lib/gallery`:
-- `/var/lib/gallery/analysis`: Immutable AnalysisService results and preferred current pointers.
-- `/var/lib/gallery/search.sqlite3`: VisualFeature vector embeddings and SQLite index.
-- `/var/lib/gallery/ollama/models`: Ollama model weights (`llama3.2:3b`, `nomic-embed-text:v1.5`).
-- `/var/lib/gallery/uploads`: Temporary upload staging.
-
-### EBS Setup Command:
 ```bash
-sudo bash deploy/aws/mount-ebs.sh /dev/nvme1n1
+export GALLERY_SSH_USER=ubuntu
+export GALLERY_SSH_KEY=$HOME/.ssh/aws_rdp
+# Set ONLY for a confirmed blank and dedicated new EBS volume:
+# export GALLERY_INITIALIZE_EBS=1
+bash deploy/aws/deploy-to-ec2.sh YOUR_VERIFIED_HOST /dev/disk/by-id/YOUR_EBS_DEVICE YOUR_PUBLIC_DNS_HOSTNAME
 ```
 
----
+Or run sudo bash install-on-ec2.sh DEVICE DOMAIN at a repo checkout on the host. The installer rejects a missing or incorrectly mounted volume, and explicit GALLERY_INITIALIZE_EBS=1 is required to initialise an empty device. It never automatically formats an existing signature. MySQL data is bound from /var/lib/gallery/mysql to /var/lib/mysql, services depend on the persistent mount, and the original root-volume database copy is not deleted. Inspect/backup any pre-existing MySQL data before installation.
 
-## 3. Systemd Services Setup
+Installer: package dependencies, root-owned generated env, reviewed Drizzle migrations, actual Node production bundle, CPU ResNet model cache, Ollama models, service enable/restarts, Caddy TLS config, and host health/binding checks. Release code lives in /opt/gallery/releases; current and previous are symlinks. State is under /var/lib/gallery.
 
-Three systemd services manage the full stack:
+## 3. Secrets and OAuth
 
-1. **`ollama.service`** (Private Ollama Daemon):
-   ```bash
-   sudo cp deploy/aws/ollama.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now ollama
-   ```
-   Pull required models:
-   ```bash
-   ollama pull llama3.2:3b
-   ollama pull nomic-embed-text:v1.5
-   ```
+/etc/gallery/gallery-web.env is root-only and generated on first install; preserve it and back it up securely. JWT_SECRET protects existing encrypted Drive refresh tokens; do not rotate casually. Set GOOGLE_DRIVE_OAUTH_CLIENT_ID and GOOGLE_DRIVE_OAUTH_CLIENT_SECRET via a protected editor on host (not GitHub source). Use Web OAuth with exact https://YOUR_DOMAIN/api/google-drive/callback. Register testing users as needed. Restart gallery-web. Missing OAuth credentials mean Drive is not verified, not that cloud deployment succeeded completely.
 
-2. **`gallery-ai.service`** (Python AI Gateway Daemon on `127.0.0.1:8000`):
-   ```bash
-   sudo cp deploy/aws/gallery-ai.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now gallery-ai
-   ```
+Retrieve the generated GALLERY_ENROLLMENT_CODE in an authorized private shell (do not paste it into issue/CI logs). In the production APK's Settings, enter once to connect managed services. The app stores the returned bearer in Android SecureStore; code is not persisted or embedded. Reconnect on session expiry. A stable single-operator owner is used for Drive links; pre-existing local anonymous sessions are not reused on this deployment. This is not account recovery for older anonymous owners.
 
-3. **`gallery-web.service`** (Node.js API & Web Server on `127.0.0.1:3000`):
-   Configure `/etc/gallery/gallery-web.env`:
-   ```bash
-   sudo mkdir -p /etc/gallery
-   sudo tee /etc/gallery/gallery-web.env << 'EOF'
-   DATABASE_URL="mysql://gallery:<PASSWORD>@127.0.0.1:3306/gallery"
-   JWT_SECRET="<SECURE_RANDOM_SECRET>"
-   GOOGLE_DRIVE_OAUTH_CLIENT_ID="<GOOGLE_CLIENT_ID>"
-   GOOGLE_DRIVE_OAUTH_CLIENT_SECRET="<GOOGLE_CLIENT_SECRET>"
-   AI_GATEWAY_URL="http://127.0.0.1:8000"
-   EXPO_PUBLIC_API_BASE_URL="https://gallery.yourdomain.com"
-   EXPO_PUBLIC_GALLERY_RETURN_ORIGIN="https://gallery.yourdomain.com"
-   EOF
-   sudo chmod 600 /etc/gallery/gallery-web.env
+## 4. Verify
 
-   sudo cp deploy/aws/gallery-web.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now gallery-web
-   ```
-
----
-
-## 4. Ingestion Workflows
-
-### A. Scanning Local Directories
 ```bash
-# Ingest and automatically extract visual features
-python3 -m services.ingest scan /path/to/media/folder --source-id local_archive
+sudo bash deploy/aws/verify-host.sh
+curl --fail https://YOUR_DOMAIN/api/health
+sudo systemctl status mysql gallery-ai gallery-web ollama caddy
 ```
 
-### B. Importing Extract Export Manifests
-```bash
-# Idempotently import canonical records from Extract
-python3 -m services.ingest import-extract /path/to/extract_export --source-id extract_source_1
-```
+From a different network verify only 80/443 are public (SSH restricted). Test private gateway health and model availability, authorized ingestion from an operator shell, Search/Analysis, Ollama unavailable fallback, restart/reboot state, OAuth native callback, and APK media permission and offline behavior. Remote path ingestion is disabled in production. To ingest an authorized server-side test folder beneath /var/lib/gallery/imports, execute a local private gateway request via localhost as admin; never expose gateway routes. Do not import arbitrary sensitive system paths. Record real evidence.
 
-### C. Trigger Ingestion via tRPC
-Authenticated API callers can invoke:
-- `trpc.catalogue.importFolder.mutate({ path: "/path/to/folder", sourceId: "local_1" })`
-- `trpc.catalogue.importExtract.mutate({ path: "/path/to/extract", sourceId: "extract_1" })`
+## 5. Recovery
 
----
+Before upgrades the API/gateway are stopped and an EBS backup of MySQL, SQLite, Analysis, uploads, imports and /etc/gallery is generated by backup.sh. Independently copy the encrypted backup off the instance and take an encrypted EBS snapshot; backup on the same volume alone is not disaster recovery. Verify SHA256SUMS and keep backup access limited. Restore first to an isolated host/volume, stop services, verify mount, back up current state, extract state and config as root and restore the SQL through mysql; retain original JWT_SECRET and DB account credentials. EBS snapshots should include the MySQL grant tables or recreate the app account securely using the original database URL. Fix ownership (gallery state, mysql datadir, secrets root-only), verify migrations/health, then restart. Never overwrite live state without confirmed recovery and review.
 
-## 5. Verification Checklist
+For code-only rollback after compatible migrations: stop gallery-web/gallery-ai and switch /opt/gallery/current to the verified /opt/gallery/previous release, then restart & verify. Incompatible migrations need a reviewed DB/state restore, not blind rollback.
 
-1. **Verify AI Gateway Health:**
-   ```bash
-   curl -s http://127.0.0.1:8000/health | jq .
-   ```
-   Expected response:
-   ```json
-   {
-     "status": "ok",
-     "analysis_service": true,
-     "search_service": true,
-     "ingest_service": true,
-     "ollama": {
-       "reachable": true,
-       "status": "available"
-     }
-   }
-   ```
+## 6. Automation
 
-2. **Verify Node.js tRPC Endpoint:**
-   ```bash
-   curl -s http://127.0.0.1:3000/api/trpc/ai.health
-   ```
-
-3. **Verify Offline Degradation:**
-   Stop Ollama:
-   ```bash
-   sudo systemctl stop ollama
-   ```
-   Query health:
-   - Web application continues browsing and deterministic search normally.
-   - Ask AI returns informative notification: *"AI reasoning service is currently unavailable; displaying direct catalogue matches."*
-   Restart Ollama:
-   ```bash
-   sudo systemctl start ollama
-   ```
+The manually triggered aws-deploy workflow deploys an existing host after GitHub environment configuration. Hosted runners cannot reach narrowly restricted SSH by default; use the direct trusted-machine script or a runner within the approved administrative boundary (do not open SSH to the internet). No workflow creates AWS infrastructure. Use the optional CloudFormation template only with approval to create chargeable resources. DNS/TLS creation and spend limits are external configuration.

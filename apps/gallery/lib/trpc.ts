@@ -4,6 +4,7 @@ import superjson from "superjson";
 import type { AppRouter } from "@/server/routers";
 import { getGallerySessionToken } from "@/lib/gallery-session";
 import { getApiBaseUrl } from "@/constants/oauth";
+import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
 
 /**
  * tRPC React client for type-safe API calls.
@@ -28,7 +29,7 @@ export function createTRPCClient() {
         async headers() { const token = await getGallerySessionToken(); return token ? { Authorization: `Bearer ${token}` } : {}; },
         // Custom fetch to include credentials for cookie-based auth
         fetch(url, options) {
-          return fetch(url, {
+          return fetchWithTimeout(url, {
             ...options,
             credentials: "include",
           });

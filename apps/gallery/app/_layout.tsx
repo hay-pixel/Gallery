@@ -17,6 +17,7 @@ import {
   loadApiBaseUrlOverride,
   subscribeApiBaseOverride,
 } from "@/lib/api-base";
+import { isProductionGallery } from "@/lib/deployment-profile";
 import { GALLERY_SESSION_KEY } from "@/lib/gallery-session";
 import { trpc, createTRPCClient } from "@/lib/trpc";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -54,7 +55,7 @@ export default function RootLayout() {
       setApiReady(true);
     });
     const unsubscribe = subscribeApiBaseOverride(() => {
-      void AsyncStorage.removeItem(GALLERY_SESSION_KEY);
+      if (!isProductionGallery) void AsyncStorage.removeItem(GALLERY_SESSION_KEY);
       setTrpcClient(createTRPCClient());
       queryClient.clear();
     });

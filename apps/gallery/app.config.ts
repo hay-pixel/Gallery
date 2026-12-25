@@ -2,6 +2,12 @@
 import "./scripts/load-env.js";
 import type { ExpoConfig } from "expo/config";
 
+const production = process.env.EXPO_PUBLIC_GALLERY_PROFILE === "production";
+if (production) {
+  const url = new URL(process.env.EXPO_PUBLIC_API_BASE_URL ?? "");
+  if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash || url.port || !url.hostname.includes(".") || /^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(url.hostname)) throw new Error("Production requires a public HTTPS API origin");
+}
+
 const bundleId = "com.ollamabinsaden.gallery";
 const env = {
   appName: "Ollamabinsaden Gallery",
@@ -14,7 +20,7 @@ const env = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.1.2",
+  version: "1.2.0",
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
@@ -34,7 +40,7 @@ const config: ExpoConfig = {
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
-    versionCode: 8,
+    versionCode: 9,
     allowBackup: false,
     blockedPermissions: ["android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW"],
     edgeToEdgeEnabled: true,

@@ -38,3 +38,11 @@ jobs:
           ffprobe -version
       - run: python -m pip install -e 'services/analysis[test]' -e 'services/search[test]' -e 'services/ollama[test]'
       - run: python -m pytest services/analysis/tests services/search/tests services/ollama/tests tests/integration
+  deployment-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate deployment shell syntax and invariants
+        run: |
+          for f in install-on-ec2.sh deploy/aws/*.sh apps/gallery/scripts/sign-production-apk.sh; do bash -n "$f"; done
+          python3 deploy/aws/check-config.py

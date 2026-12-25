@@ -10,6 +10,8 @@ import {
   View,
 } from "react-native";
 import { getApiBaseUrl } from "../../constants/oauth";
+import { isProductionGallery } from "../../lib/deployment-profile";
+import { enrollGalleryOperator } from "../../lib/gallery-session";
 import {
   getRuntimeApiBaseOverride,
   setApiBaseUrlOverride,
@@ -29,6 +31,7 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
     () => getRuntimeApiBaseOverride() ?? getApiBaseUrl(),
   );
   const [apiProbe, setApiProbe] = useState<string | null>(null);
+  const [enrollmentCode, setEnrollmentCode] = useState("");
 
   useEffect(() => {
     setApiBaseDraft(getRuntimeApiBaseOverride() ?? getApiBaseUrl());
@@ -97,6 +100,19 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
         </View>
       </View>
 
+      {isProductionGallery ? (
+        <View style={styles.infoCard}>
+          <Text style={styles.sectionTitle}>Connect managed services</Text>
+          <Text style={styles.infoLine}>Offline indexing works without connecting. Enter your operator enrollment code to enable hosted services and Google Drive.</Text>
+          <TextInput value={enrollmentCode} onChangeText={setEnrollmentCode} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Enrollment code" placeholderTextColor="#6B7C94" style={styles.apiInput} />
+          <Pressable style={styles.apiButton} onPress={() => { void (async () => {
+            try {
+              if (await enrollGalleryOperator(enrollmentCode)) { setEnrollmentCode(""); Alert.alert("Connected", "Hosted services are ready to use."); }
+              else Alert.alert("Not connected", "Check your enrollment code and connection.");
+            } catch { Alert.alert("Not connected", "Server unavailable. Offline Gallery still works."); }
+          })(); }}><Text style={[styles.apiButtonText, styles.apiButtonTextOnPrimary]}>Connect</Text></Pressable>
+        </View>
+      ) : (<>
       <Text style={styles.sectionTitle}>Optional Self-Hosted API Server</Text>
       <View style={styles.infoCard}>
         <Text style={styles.infoLine}>
@@ -165,6 +181,7 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
         {apiProbe ? <Text style={styles.infoLine}>{apiProbe}</Text> : null}
       </View>
 
+      </>)}
       <Text style={styles.sectionTitle}>Private AI & Reasoning</Text>
       <Pressable onPress={() => setShowOllamaDetails(true)} style={styles.menuRow}>
         <MaterialIcons name="psychology" size={22} color="#50D4FF" />

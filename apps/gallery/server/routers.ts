@@ -13,6 +13,8 @@ import {
 import { createDriveAuthorizationUrl, listDriveFiles } from "./googleDrive";
 import { getDriveCallbackUri, isAllowedDriveReturnUri } from "./googleDriveRoutes";
 import { createDriveAccessGrant, createGallerySession } from "./session";
+import { assertRemoteImportAllowed, authorizeEnrollment, isProductionDeployment } from "./production";
+import { hostedModels } from "./hostedModels";
 
 
 function galleryDriveFile(ownerId: string, sourceId: number, file: Awaited<ReturnType<typeof listDriveFiles>>[number]) {
@@ -22,7 +24,8 @@ function galleryDriveFile(ownerId: string, sourceId: number, file: Awaited<Retur
 
 export const appRouter = router({
   health: publicProcedure.query(() => ({ ok: true as const })),
-  session: router({ create: publicProcedure.mutation(() => createGallerySession()) }),
+  session: router({ create: publicProcedure.input(z.object({ enrollmentCode: z.string().max(256).optional() }).optional()).mutation(({ input }) => createGallerySession(authorizeEnrollment(input?.enrollmentCode))) }),
+  hosted: router({ models: sessionProcedure.query(() => hostedModels()) }),
   ai: router({
     health: publicProcedure.query(async () => {
       const raw = await aiGatewayClient.health();
@@ -102,7 +105,7 @@ export const appRouter = router({
           return {
             available: false,
             results: [],
-            error: err instanceof Error ? err.message : String(err),
+            error: isProductionDeployment() ? "Server search unavailable" : err instanceof Error ? err.message : String(err),
           };
         }
       }),
@@ -113,11 +116,12 @@ export const appRouter = router({
         return {
           available: false,
           albums: [],
-          error: err instanceof Error ? err.message : String(err),
+          error: isProductionDeployment() ? "Server search unavailable" : err instanceof Error ? err.message : String(err),
         };
       }
     }),
     modelStatus: publicProcedure.query(async () => {
+      if (isProductionDeployment()) return { available: false, artifact: null, active_provider: null, error: "Server model details are private" };
       try {
         return await aiGatewayClient.getModelStatus();
       } catch (err) {
@@ -125,7 +129,7 @@ export const appRouter = router({
           available: false,
           artifact: null,
           active_provider: null,
-          error: err instanceof Error ? err.message : String(err),
+          error: isProductionDeployment() ? "Server search unavailable" : err instanceof Error ? err.message : String(err),
         };
       }
     }),
@@ -178,6 +182,7 @@ export const appRouter = router({
         }),
       )
       .mutation(async ({ input }) => {
+        assertRemoteImportAllowed();
         return aiGatewayClient.scanDirectory(input.path, input.sourceId, input.recursive);
       }),
     importExtract: sessionProcedure
@@ -188,6 +193,7 @@ export const appRouter = router({
         }),
       )
       .mutation(async ({ input }) => {
+        assertRemoteImportAllowed();
         return aiGatewayClient.importExtract(input.path, input.sourceId);
       }),
   }),

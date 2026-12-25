@@ -226,7 +226,7 @@ class AIGatewayRequestHandler(BaseHTTPRequestHandler):
             )
             self._send_json(HTTPStatus.OK, {
                 "status": "ok",
-                "analysis_service": True,
+                "analysis_service": self.gateway.analysis is not None,
                 "search_service": True,
                 "ingest_service": True,
                 "edge_embeddings": embedding_desc,

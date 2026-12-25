@@ -1,0 +1,74 @@
+name: Gallery signed production APK
+on:
+  workflow_dispatch:
+  push:
+    branches: ["codex/production-deployment"]
+permissions:
+  contents: read
+concurrency:
+  group: gallery-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || vars.GALLERY_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: gallery-production
+    defaults:
+      run:
+        working-directory: apps/gallery
+    env:
+      EXPO_PUBLIC_GALLERY_PROFILE: production
+      EXPO_PUBLIC_API_BASE_URL: ${{ vars.GALLERY_PUBLIC_ORIGIN }}
+      EXPO_PUBLIC_GALLERY_RETURN_ORIGIN: ${{ vars.GALLERY_PUBLIC_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.12.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: apps/gallery/pnpm-lock.yaml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate production API origin (no guessed host)
+        run: |
+          node -e 'const u=new URL(process.env.EXPO_PUBLIC_API_BASE_URL); if(u.protocol!=="https:"||u.origin!==process.env.EXPO_PUBLIC_API_BASE_URL||u.port||!u.hostname.includes("."))process.exit(1)'
+          curl --fail --silent --show-error --max-time 15 "$EXPO_PUBLIC_API_BASE_URL/api/health" | jq -e '.ok == true'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check && pnpm test && pnpm build
+        env:
+          EXPO_PUBLIC_GALLERY_PROFILE: local
+      - name: Clean Expo generation for production
+        env:
+          CI: '1'
+        run: |
+          pnpm exec expo prebuild --platform android --no-install --clean
+          pnpm exec expo-modules-autolinking resolve --platform android --json > "$RUNNER_TEMP/modules.json"
+          jq -e 'any(.modules[].projects[]?.modules[]?; . == "com.ollamabinsaden.gallery.edge.GalleryEdgeLiteRTModule")' "$RUNNER_TEMP/modules.json"
+          grep -F 'cleartextTrafficPermitted="false"' android/app/src/main/res/xml/network_security_config.xml
+          ! grep -F 'cleartextTrafficPermitted="true"' android/app/src/main/res/xml/network_security_config.xml
+      - name: Build embedded ARM64 release bundle
+        working-directory: apps/gallery/android
+        run: ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+      - name: Sign with persistent operator key and verify
+        env:
+          GALLERY_KEYSTORE_B64: ${{ secrets.GALLERY_KEYSTORE_B64 }}
+          GALLERY_KEYSTORE_PASSWORD: ${{ secrets.GALLERY_KEYSTORE_PASSWORD }}
+          GALLERY_KEY_ALIAS: ${{ secrets.GALLERY_KEY_ALIAS }}
+          GALLERY_KEY_PASSWORD: ${{ secrets.GALLERY_KEY_PASSWORD }}
+          GALLERY_SIGNER_SHA256: ${{ vars.GALLERY_SIGNER_SHA256 }}
+        run: bash scripts/sign-production-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery-production-arm64-1.2.0
+          path: apps/gallery/release-artifacts/
+          if-no-files-found: error
+          retention-days: 30

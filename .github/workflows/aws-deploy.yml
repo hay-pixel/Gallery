@@ -1,0 +1,43 @@
+name: Deploy Gallery to existing EC2
+on:
+  workflow_dispatch:
+    inputs:
+      initialize_ebs:
+        description: "Explicitly format an empty dedicated EBS volume (first install only)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: gallery-ec2-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: gallery-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy exact revision over pinned SSH
+        env:
+          GALLERY_SSH_PRIVATE_KEY: ${{ secrets.GALLERY_SSH_PRIVATE_KEY }}
+          GALLERY_SSH_KNOWN_HOSTS: ${{ secrets.GALLERY_SSH_KNOWN_HOSTS }}
+          GALLERY_SSH_HOST: ${{ vars.GALLERY_SSH_HOST }}
+          GALLERY_SSH_USER: ${{ vars.GALLERY_SSH_USER }}
+          GALLERY_EBS_DEVICE: ${{ vars.GALLERY_EBS_DEVICE }}
+          GALLERY_PUBLIC_ORIGIN: ${{ vars.GALLERY_PUBLIC_ORIGIN }}
+          INITIALIZE_EBS: ${{ inputs.initialize_ebs }}
+        run: |
+          umask 077
+          : "${GALLERY_SSH_PRIVATE_KEY:?}" "${GALLERY_SSH_KNOWN_HOSTS:?}" "${GALLERY_SSH_HOST:?}" "${GALLERY_EBS_DEVICE:?}" "${GALLERY_PUBLIC_ORIGIN:?}"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$GALLERY_SSH_PRIVATE_KEY" > ~/.ssh/gallery_deploy
+          printf '%s\n' "$GALLERY_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          trap 'rm -f ~/.ssh/gallery_deploy' EXIT
+          export GALLERY_SSH_KEY="$HOME/.ssh/gallery_deploy"
+          export GALLERY_INITIALIZE_EBS=0
+          if [[ "$INITIALIZE_EBS" == true ]]; then export GALLERY_INITIALIZE_EBS=1; fi
+          bash deploy/aws/deploy-to-ec2.sh "$GALLERY_SSH_HOST" "$GALLERY_EBS_DEVICE" "${GALLERY_PUBLIC_ORIGIN#https://}"
+      - name: Verify external HTTPS
+        env:
+          ORIGIN: ${{ vars.GALLERY_PUBLIC_ORIGIN }}
+        run: curl --retry 5 --retry-all-errors --fail --silent --show-error "$ORIGIN/api/health" | jq -e '.ok == true'

@@ -4,7 +4,7 @@ Standalone universal file library: authorized sources, unified catalogue, browse
 
 ## Current status
 
-The Expo/React Native + Node app, read-only Google Drive OAuth, canonical catalogue domain (import, atomic merge, two-slot offline cache, local source discovery, session isolation, companion launcher), image-v1 Analysis, visual/metadata/semantic/hybrid Search (`services/search`), versioned **EmbeddingGemma 2 740M** multimodal embedding provider (text, image, audio, video segments) with persistent SQLite v3 vector storage, native Android ARM64 LiteRT-LM Expo bridge (`apps/gallery/modules/gallery-edge-litert/`), offline-first mobile UI with Model Manager and Intelligent Albums, Analysis→Search bridge, private Ollama service adapter (`services/ollama`), universal source ingestion engine (`services/ingest.py`), localhost AI Gateway (`services/gateway.py`), and x86-64 GitHub Actions ARM64 Android build workflow (`.github/workflows/android-build.yml`) are implemented and verified in automated tests. Physical Galaxy S23 Ultra on-device APK/GPU benchmarking remains pending hardware execution (see [Edge Rebuild Report](docs/EDGE-REBUILD-REPORT.md)). AWS is retired as an active deployment target.
+The Expo/React Native + Node app, read-only Google Drive OAuth, canonical catalogue domain (import, atomic merge, two-slot offline cache, local source discovery, session isolation, companion launcher), image-v1 Analysis, visual/metadata/semantic/hybrid Search (`services/search`), versioned **EmbeddingGemma 2 740M** multimodal embedding provider (text, image, audio, video segments) with persistent SQLite v3 vector storage, native Android ARM64 LiteRT-LM Expo bridge (`apps/gallery/modules/gallery-edge-litert/`), offline-first mobile UI with Model Manager and Intelligent Albums, Analysis→Search bridge, private Ollama service adapter (`services/ollama`), universal source ingestion engine (`services/ingest.py`), localhost AI Gateway (`services/gateway.py`), and x86-64 GitHub Actions ARM64 Android build workflow (`.github/workflows/android-build.yml`) are implemented and verified in automated tests. Physical Galaxy S23 Ultra on-device APK/GPU benchmarking remains pending hardware execution (see [Edge Rebuild Report](docs/EDGE-REBUILD-REPORT.md)). This integration branch restores an optional AWS production profile while retaining the local-first runtime. Live deployment and a production-signed APK remain subject to the acceptance gates.
 
 ## Layout
 
@@ -15,7 +15,7 @@ The Expo/React Native + Node app, read-only Google Drive OAuth, canonical catalo
 - `services/ingest.py` & `services/gateway.py`: universal source connector/ingestion engine and unified localhost AI Gateway.
 - `contracts/`: pinned asset JSON Schema and source/version manifest.
 - `docs/contracts/`: accepted Analysis, VisualFeature, Search, Query, Ollama contracts.
-- `tests/`: integration/evaluation; `deploy/aws/`: historical deployment plan.
+- `tests/`: integration/evaluation; `deploy/aws/`: production deployment configuration and runbook.
 
 ## Independence and source model
 
@@ -85,7 +85,7 @@ Extract owns the asset schema; `contracts/` pins the migrated v1 snapshot and ex
 
 ## Local-first direction
 
-See [Edge rebuild](docs/EDGE-REBUILD.md). AWS deployment artifacts are historical and are not needed for development. Ollama and MySQL remain existing optional/configurable runtime components pending separately tested local replacements.
+See [Edge rebuild](docs/EDGE-REBUILD.md). Local development does not require AWS. For an optional single-operator hosted backend and signed standalone APK, see [production integration](docs/PRODUCTION-INTEGRATION.md) and [AWS runbook](deploy/aws/DEPLOYMENT.md). Ollama and MySQL remain existing optional/configurable runtime components pending separately tested local replacements.
 
 ## Migration evidence
 

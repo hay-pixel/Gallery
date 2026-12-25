@@ -1,139 +1,79 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# install-on-ec2.sh: Gallery Backend + Ollama + Services Installer for EC2
-# Target Region: ap-southeast-2 (Sydney) | AWS Profile: ollamabinsaden
-# Run with: sudo bash install-on-ec2.sh [EBS_DEVICE (default: /dev/nvme1n1)]
-# ==============================================================================
+# Ubuntu 24.04 production installer; run on a dedicated host with explicit persistent EBS.
+# sudo bash install-on-ec2.sh /dev/disk/by-id/... gallery.example.com
 set -euo pipefail
-
-EBS_DEV="${1:-/dev/nvme1n1}"
-INSTALL_DIR="/opt/gallery"
-
-echo "=========================================================="
-echo " Starting Gallery Backend + Ollama Installation on EC2"
-echo " Target directory: ${INSTALL_DIR}"
-echo "=========================================================="
-
-# 1. Update OS and install system dependencies
-echo "==> [1/8] Installing host packages..."
+[[ $EUID -eq 0 ]] || { echo "Run as root" >&2; exit 1; }
+dev="${1:?Supply dedicated EBS device}"
+domain="${2:?Supply public DNS hostname}"
+source /etc/os-release
+[[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]] || { echo "Ubuntu 24.04 required" >&2; exit 1; }
+cd "$(dirname "$(readlink -f "$0")")"
+source_dir="$PWD"
+[[ -f apps/gallery/pnpm-lock.yaml && -f services/gateway.py ]] || exit 1
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq curl git build-essential python3.12 python3.12-venv python3-pip \
-    tesseract-ocr libtesseract-dev jq mysql-server
-
-# Install Node.js 22 & Corepack if missing
-if ! command -v node >/dev/null 2>&1; then
-    curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-    apt-get install -y -qq nodejs
+apt-get install -y --no-install-recommends curl ca-certificates git rsync jq openssl python3.12 python3.12-venv python3-pip build-essential ffmpeg tesseract-ocr mysql-server caddy
+if ! command -v node >/dev/null || [[ "$(node -p 'process.versions.node.split(".")[0]')" != 22 ]]; then
+  curl -fsSL https://deb.nodesource.com/setup_22.x -o /tmp/gallery-node-setup.sh
+  bash /tmp/gallery-node-setup.sh
+  apt-get install -y nodejs
 fi
+command -v corepack >/dev/null || npm install --global corepack@0.31.0
 corepack enable
 corepack prepare pnpm@9.12.0 --activate
-
-# Check Ollama status
-if curl -s http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
-    echo "==> Ollama daemon already active on 127.0.0.1:11434."
-elif ! command -v ollama >/dev/null 2>&1; then
-    echo "==> Installing Ollama daemon..."
-    curl -fsSL https://ollama.com/install.sh | sh
+id gallery >/dev/null 2>&1 || useradd --system --home /var/lib/gallery --shell /usr/sbin/nologin gallery
+bash deploy/aws/mount-ebs.sh "$dev"
+bash deploy/aws/mysql-ebs.sh
+bash deploy/aws/configure-env.sh "$domain"
+if ! command -v ollama >/dev/null; then
+  curl -fsSL https://ollama.com/install.sh -o /tmp/gallery-ollama-setup.sh
+  sh /tmp/gallery-ollama-setup.sh
 fi
+[[ -x /usr/local/bin/ollama ]] || { echo "Expected /usr/local/bin/ollama" >&2; exit 1; }
 
-# 2. System user and EBS Mount
-echo "==> [2/8] Setting up gallery user and EBS storage..."
-if ! id -u gallery >/dev/null 2>&1; then
-    useradd -r -s /bin/false -d /var/lib/gallery gallery
-fi
-
-if [ -b "${EBS_DEV}" ]; then
-    bash deploy/aws/mount-ebs.sh "${EBS_DEV}"
-else
-    echo "WARNING: Block device ${EBS_DEV} not detected. Falling back to local directories in /var/lib/gallery."
-    mkdir -p /var/lib/gallery/analysis /var/lib/gallery/ollama/models /var/lib/gallery/uploads
-    chown -R gallery:gallery /var/lib/gallery
-fi
-
-# 3. Deploy application files
-echo "==> [3/8] Deploying application files to ${INSTALL_DIR}..."
-mkdir -p "${INSTALL_DIR}"
-cp -r apps services deploy contracts pyproject.toml "${INSTALL_DIR}/" 2>/dev/null || cp -r apps services deploy contracts "${INSTALL_DIR}/"
-chown -R gallery:gallery "${INSTALL_DIR}"
-
-# 4. Set up Python virtual environment
-echo "==> [4/8] Building Python virtual environment..."
-if [ ! -d "${INSTALL_DIR}/.venv" ]; then
-    python3.12 -m venv "${INSTALL_DIR}/.venv"
-fi
-"${INSTALL_DIR}/.venv/bin/pip" install --upgrade pip -q
-"${INSTALL_DIR}/.venv/bin/pip" install -q \
-    -e "${INSTALL_DIR}/services/analysis" \
-    -e "${INSTALL_DIR}/services/search" \
-    -e "${INSTALL_DIR}/services/ollama" \
-    fastapi uvicorn pydantic
-
-# 5. Set up Node.js server dependencies
-echo "==> [5/8] Setting up Node.js server dependencies..."
+# Isolated, timestamped release; don't modify running code during build.
+release="/opt/gallery/releases/$(date -u +%Y%m%dT%H%M%S)-$$"
+install -d -m 0755 /opt/gallery/releases "$release"
+rsync -a --exclude=node_modules --exclude=.venv --exclude=.tools --exclude=.git --exclude=.env --exclude='*.env.local' --exclude=dist --exclude=android/app/build "$source_dir/" "$release/"
+python3.12 -m venv "$release/.venv"
+"$release/.venv/bin/pip" install --upgrade pip
+"$release/.venv/bin/pip" install -r "$release/services/analysis/requirements-cpu.txt"
+"$release/.venv/bin/pip" install -e "$release/services/analysis[runtime,ocr]" -e "$release/services/search" -e "$release/services/ollama"
 (
-    cd "${INSTALL_DIR}/apps/gallery"
-    pnpm install --frozen-lockfile
+  cd "$release/apps/gallery"
+  corepack pnpm install --frozen-lockfile
+  corepack pnpm check
+  corepack pnpm build
+  test -s dist/index.mjs
 )
-
-# 6. Database and environment configuration
-echo "==> [6/8] Configuring MySQL and environment..."
-systemctl enable --now mysql
-mkdir -p /etc/gallery
-if [ ! -f /etc/gallery/gallery-web.env ]; then
-    JWT_SECRET_GEN=$(head -c 32 /dev/urandom | xxd -p)
-    cat << EOF > /etc/gallery/gallery-web.env
-NODE_ENV="production"
-PORT="3000"
-DATABASE_URL="mysql://gallery:gallery_local_secret@127.0.0.1:3306/gallery"
-JWT_SECRET="${JWT_SECRET_GEN}"
-AI_GATEWAY_URL="http://127.0.0.1:8002"
-EXPO_PUBLIC_API_BASE_URL="http://127.0.0.1:3000"
-EXPO_PUBLIC_GALLERY_RETURN_ORIGIN="http://127.0.0.1:3000"
-GALLERY_WEB_RETURN_ORIGINS="http://127.0.0.1:3000"
-EOF
-    chmod 600 /etc/gallery/gallery-web.env
-    echo "Created default /etc/gallery/gallery-web.env (update with domain & OAuth secrets)."
+# Prime the analysis model once on persistent storage.
+runuser -u gallery -- env HOME=/var/lib/gallery SORTER_ANALYSIS_MODEL_CACHE=/var/lib/gallery/cache/torch "$release/.venv/bin/python" -c 'from analysis_service.backends import TorchvisionResNet18Backend; TorchvisionResNet18Backend(cache_dir="/var/lib/gallery/cache/torch")'
+systemctl stop gallery-web gallery-ai 2>/dev/null || true
+systemctl stop ollama 2>/dev/null || true
+if [[ -L /opt/gallery/current ]]; then
+  bash deploy/aws/backup.sh
 fi
-
-# Ensure MySQL database & user exist
-mysql -e "CREATE DATABASE IF NOT EXISTS gallery CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || true
-mysql -e "CREATE USER IF NOT EXISTS 'gallery'@'127.0.0.1' IDENTIFIED BY 'gallery_local_secret';" || true
-mysql -e "GRANT ALL PRIVILEGES ON gallery.* TO 'gallery'@'127.0.0.1'; FLUSH PRIVILEGES;" || true
-
-# Run database migrations
-(
-    cd "${INSTALL_DIR}/apps/gallery"
-    DATABASE_URL="mysql://gallery:gallery_local_secret@127.0.0.1:3306/gallery" pnpm exec drizzle-kit migrate --config=drizzle.config.ts
-)
-
-# 7. Install systemd services
-echo "==> [7/8] Installing and enabling systemd daemons..."
-if ! curl -s http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
-    cp "${INSTALL_DIR}/deploy/aws/ollama.service" /etc/systemd/system/
-    systemctl enable --now ollama
-fi
-cp "${INSTALL_DIR}/deploy/aws/gallery-ai.service" /etc/systemd/system/
-cp "${INSTALL_DIR}/deploy/aws/gallery-web.service" /etc/systemd/system/
-
+# Only load this root-owned, generated environment for the reviewed migrations.
+set -a
+source /etc/gallery/gallery-web.env
+set +a
+(cd "$release/apps/gallery" && corepack pnpm exec drizzle-kit migrate --config=drizzle.config.ts)
+for unit in ollama gallery-ai gallery-web; do install -m 0644 "deploy/aws/$unit.service" "/etc/systemd/system/$unit.service"; done
+# Save previous code pointer for manual rollback (database rollback requires backup/compatibility review).
+if [[ -L /opt/gallery/current ]]; then ln -sfn "$(readlink -f /opt/gallery/current)" /opt/gallery/previous; fi
+ln -s "$release" /opt/gallery/current.new
+mv -Tf /opt/gallery/current.new /opt/gallery/current
+install -d /etc/systemd/system/caddy.service.d
+printf '[Service]\nEnvironmentFile=/etc/gallery/caddy.env\n' > /etc/systemd/system/caddy.service.d/gallery.conf
+install -m 0644 deploy/aws/Caddyfile /etc/caddy/Caddyfile
+set -a; source /etc/gallery/caddy.env; set +a
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 systemctl daemon-reload
-systemctl enable --now gallery-ai
-systemctl enable --now gallery-web
-
-# 8. Pull required Ollama models
-echo "==> [8/8] Pulling Ollama weights (llama3.2:1b/3b, nomic-embed-text:v1.5)..."
-sleep 2
-if command -v ollama >/dev/null 2>&1; then
-    ollama pull nomic-embed-text:v1.5 || true
-    ollama pull llama3.2:1b || true
-elif command -v docker >/dev/null 2>&1 && docker ps | grep -q ollama; then
-    docker exec ollama ollama pull nomic-embed-text:v1.5 || true
-    docker exec ollama ollama pull llama3.2:1b || true
-fi
-
-echo "=========================================================="
-echo " Gallery EC2 Backend Deployment Complete!"
-echo " Services status:"
-systemctl is-active gallery-ai gallery-web || true
-echo " Verification: curl http://127.0.0.1:8002/health"
-echo "=========================================================="
+systemctl enable ollama gallery-ai gallery-web mysql caddy
+systemctl restart ollama
+for i in {1..30}; do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 2; done
+ollama pull llama3.2:3b
+ollama pull nomic-embed-text
+systemctl restart gallery-ai gallery-web caddy
+bash deploy/aws/verify-host.sh
+echo "Deployment services verified. Verify external HTTPS and device acceptance separately."
