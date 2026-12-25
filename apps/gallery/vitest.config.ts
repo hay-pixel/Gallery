@@ -23,6 +23,7 @@ export default defineConfig({
       "react-native-safe-area-context": mock("safe-area-context.tsx"),
       "@react-native-async-storage/async-storage": mock("async-storage.ts"),
       "expo-linking": mock("expo-linking.ts"),
+      "expo-secure-store": mock("expo-secure-store.ts"),
       "expo-modules-core": mock("expo-modules-core.ts"),
       "expo-document-picker": mock("expo-document-picker.ts"),
       "expo-file-system/legacy": mock("expo-file-system.ts"),

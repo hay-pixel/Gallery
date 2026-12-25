@@ -8,11 +8,15 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerGoogleDriveRoutes } from "../googleDriveRoutes";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
+import { validateProductionConfig, isProductionDeployment } from "../production";
+import { getDb } from "../db";
+import { sql } from "drizzle-orm";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const server = net.createServer();
-    server.listen(port, () => {
+    const host = process.env.HOST || "0.0.0.0";
+  server.listen(port, host, () => {
       server.close(() => resolve(true));
     });
     server.on("error", () => resolve(false));
@@ -29,7 +33,9 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 }
 
 export async function startServer() {
+  validateProductionConfig();
   const app = express();
+  app.disable("x-powered-by");
   const server = createServer(app);
 
   // Native clients have no Origin header. Browser origins must be explicitly owned.
@@ -62,7 +68,17 @@ export async function startServer() {
 
   registerGoogleDriveRoutes(app);
 
-  app.get("/api/health", (_req, res) => {
+  app.get("/api/health", async (_req, res) => {
+    if (isProductionDeployment()) {
+      try {
+        const db = await getDb();
+        if (!db) throw new Error("database unavailable");
+        await db.execute(sql`SELECT 1`);
+      } catch {
+        res.status(503).json({ ok: false });
+        return;
+      }
+    }
     res.json({ ok: true, timestamp: Date.now() });
   });
 
@@ -90,9 +106,9 @@ export async function startServer() {
     console.log(`Port ${preferredPort} is busy, using port ${port} instead`);
   }
 
-  server.listen(port, () => {
+  server.listen(port, process.env.HOST || "0.0.0.0", () => {
     console.log(`[api] server listening on port ${port}`);
   });
 }
 
-startServer().catch(console.error);
+startServer().catch((error) => { console.error(error); process.exitCode = 1; });

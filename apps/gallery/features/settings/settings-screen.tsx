@@ -10,12 +10,15 @@ import {
   View,
 } from "react-native";
 import { getApiBaseUrl } from "../../constants/oauth";
+import { isHostedTestGallery, isProductionGallery, isRemoteInferenceGallery } from "../../lib/deployment-profile";
+import { enrollGalleryOperator } from "../../lib/gallery-session";
 import {
   getRuntimeApiBaseOverride,
   setApiBaseUrlOverride,
 } from "../../lib/api-base";
 import { COMPANION_TARGETS, deriveCompanionState } from "../../lib/launcher/companion";
 import type { GalleryCatalogueSnapshotV1 } from "../../lib/catalogue/types";
+import { ModelManagerCard } from "./model-manager-card";
 import { OllamaSettingsScreen } from "./ollama-settings-screen";
 
 export type SettingsScreenProps = {
@@ -28,6 +31,7 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
     () => getRuntimeApiBaseOverride() ?? getApiBaseUrl(),
   );
   const [apiProbe, setApiProbe] = useState<string | null>(null);
+  const [enrollmentCode, setEnrollmentCode] = useState("");
 
   useEffect(() => {
     setApiBaseDraft(getRuntimeApiBaseOverride() ?? getApiBaseUrl());
@@ -67,12 +71,20 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Settings</Text>
-          <Text style={styles.subtitle}>Runtime independence and companion status</Text>
+          <Text style={styles.subtitle}>{isRemoteInferenceGallery ? "Server-side AI and managed services" : "Offline AI model, vector index, and optional services"}</Text>
         </View>
         <View style={styles.iconCircle}>
           <MaterialIcons name="settings" size={20} color="#50D4FF" />
         </View>
       </View>
+
+      {isRemoteInferenceGallery ? <View style={styles.infoCard}><Text style={styles.infoLine}>AI analysis and search run on your server. Local model downloads and inference are disabled in this build.</Text></View> : <><Text style={styles.sectionTitle}>On-Device AI Model & Index</Text><ModelManagerCard /></>}
+
+      {isHostedTestGallery ? <View style={styles.infoCard}>
+        <Text style={styles.sectionTitle}>Test server HTTPS origin</Text>
+        <TextInput value={apiBaseDraft} onChangeText={setApiBaseDraft} autoCapitalize="none" autoCorrect={false} placeholder="https://gallery-test.example.com" placeholderTextColor="#6B7C94" style={styles.apiInput} />
+        <Pressable style={styles.apiButton} onPress={() => { void (async () => { try { await setApiBaseUrlOverride(apiBaseDraft); Alert.alert("Saved", "Test server configured. Enter its enrollment code below."); } catch { Alert.alert("Invalid address", "Enter the verified public HTTPS origin without a path or port."); } })(); }}><Text style={[styles.apiButtonText, styles.apiButtonTextOnPrimary]}>Save server</Text></Pressable>
+      </View> : null}
 
       <Text style={styles.sectionTitle}>Companions</Text>
       <View style={styles.companionCard}>
@@ -93,12 +105,25 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>API server</Text>
+      {isProductionGallery ? (
+        <View style={styles.infoCard}>
+          <Text style={styles.sectionTitle}>Connect managed services</Text>
+          <Text style={styles.infoLine}>Enter the operator enrollment code for your configured HTTPS server to enable hosted AI and Google Drive. Offline browsing remains available.</Text>
+          <TextInput value={enrollmentCode} onChangeText={setEnrollmentCode} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Enrollment code" placeholderTextColor="#6B7C94" style={styles.apiInput} />
+          <Pressable style={styles.apiButton} onPress={() => { void (async () => {
+            try {
+              if (await enrollGalleryOperator(enrollmentCode)) { setEnrollmentCode(""); Alert.alert("Connected", "Hosted services are ready to use."); }
+              else Alert.alert("Not connected", "Check your enrollment code and connection.");
+            } catch { Alert.alert("Not connected", "Server unavailable. Offline Gallery still works."); }
+          })(); }}><Text style={[styles.apiButtonText, styles.apiButtonTextOnPrimary]}>Connect</Text></Pressable>
+        </View>
+      ) : (<>
+      <Text style={styles.sectionTitle}>Optional Self-Hosted API Server</Text>
       <View style={styles.infoCard}>
         <Text style={styles.infoLine}>
-          Phone apps cannot start Docker. Point this at the host that runs Compose
-          (Tailscale/LAN URL), or use `adb reverse tcp:3001 tcp:3001` with
-          http://127.0.0.1:3001.
+          No remote server is required for offline browsing, media discovery, or on-device
+          EmbeddingGemma 2 search. Configure an optional self-hosted host only if you want
+          Google Drive OAuth or private Ollama reasoning.
         </Text>
         <TextInput
           value={apiBaseDraft}
@@ -161,6 +186,7 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
         {apiProbe ? <Text style={styles.infoLine}>{apiProbe}</Text> : null}
       </View>
 
+      </>)}
       <Text style={styles.sectionTitle}>Private AI & Reasoning</Text>
       <Pressable onPress={() => setShowOllamaDetails(true)} style={styles.menuRow}>
         <MaterialIcons name="psychology" size={22} color="#50D4FF" />

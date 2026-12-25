@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isHostedTestGallery, requireProductionOrigin } from "./deployment-profile";
 
 export const API_BASE_OVERRIDE_KEY = "gallery:api-base-url:v1";
 
@@ -21,7 +22,8 @@ function notify() {
 export async function loadApiBaseUrlOverride(): Promise<string | null> {
   try {
     const stored = await AsyncStorage.getItem(API_BASE_OVERRIDE_KEY);
-    runtimeOverride = stored && stored.trim() ? stored.trim().replace(/\/$/, "") : null;
+    const value = stored?.trim() || null;
+    runtimeOverride = value ? (isHostedTestGallery ? requireProductionOrigin(value) : value.replace(/\/$/, "")) : null;
   } catch {
     runtimeOverride = null;
   }
@@ -30,7 +32,8 @@ export async function loadApiBaseUrlOverride(): Promise<string | null> {
 }
 
 export async function setApiBaseUrlOverride(url: string | null): Promise<void> {
-  const normalized = url?.trim().replace(/\/$/, "") || null;
+  const value = url?.trim() || null;
+  const normalized = value ? (isHostedTestGallery ? requireProductionOrigin(value) : value.replace(/\/$/, "")) : null;
   runtimeOverride = normalized;
   if (normalized) {
     await AsyncStorage.setItem(API_BASE_OVERRIDE_KEY, normalized);

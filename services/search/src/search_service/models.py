@@ -626,3 +626,77 @@ class HybridSearchResult:
         if self.explanation is not None:
             value["explanation"] = {"deterministic": False, "summary": self.explanation}
         return value
+
+
+@dataclass(frozen=True)
+class SegmentFeatureInput:
+    """Validated timestamped segment feature (e.g. video keyframe+audio window)."""
+
+    asset_id: str
+    input_content_hash: str
+    segment_id: str
+    start_ms: int
+    end_ms: int
+    modality: Literal["video_av", "video_frame", "audio_segment"]
+    profile: FeatureProfile
+    values: Sequence[float]
+    generated_at: str = field(default_factory=utc_now)
+
+    def __post_init__(self) -> None:
+        _require_hash(self.asset_id, "asset_id")
+        _require_hash(self.input_content_hash, "input_content_hash")
+        if self.asset_id != self.input_content_hash:
+            raise ContractError("asset_id and input_content_hash must identify the same canonical bytes")
+        _require_nonempty(self.segment_id, "segment_id")
+        if self.start_ms < 0 or self.end_ms < self.start_ms:
+            raise ContractError("segment timestamps must satisfy 0 <= start_ms <= end_ms")
+        object.__setattr__(self, "values", _normalise_vector(self.values, self.profile.dimensions))
+
+    @property
+    def content_hash(self) -> str:
+        return self.input_content_hash
+
+
+@dataclass(frozen=True)
+class SegmentSearchResult:
+    """Timestamped media segment retrieval result anchored to canonical parent asset_id."""
+
+    asset_id: str
+    content_hash: str
+    segment_id: str
+    start_ms: int
+    end_ms: int
+    modality: str
+    score: float
+    profile: FeatureProfile
+    index_version: str
+    source_occurrences: tuple[SourceOccurrenceProvenance, ...] = ()
+
+    def __post_init__(self) -> None:
+        _require_hash(self.asset_id, "asset_id")
+        _require_hash(self.content_hash, "content_hash")
+        if not -1.0 <= self.score <= 1.0:
+            raise ContractError("cosine similarity score must be between -1 and 1")
+
+    def to_dict(self) -> dict[str, Any]:
+        value: dict[str, Any] = {
+            "asset_id": self.asset_id,
+            "content_hash": self.content_hash,
+            "segment_id": self.segment_id,
+            "start_ms": self.start_ms,
+            "end_ms": self.end_ms,
+            "modality": self.modality,
+            "score": round(self.score, 6),
+            "score_kind": "cosine_similarity",
+            "retrieval_mode": "semantic",
+            "relationship_type": "semantically_related",
+            "index_id": self.profile.index_id,
+            "index_version": self.index_version,
+            "model": self.profile.to_dict(),
+        }
+        if self.source_occurrences:
+            value["provenance"] = {
+                "source_occurrences": [occ.to_dict() for occ in self.source_occurrences]
+            }
+        return value
+

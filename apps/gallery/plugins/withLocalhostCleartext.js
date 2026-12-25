@@ -6,7 +6,10 @@ const {
 const fs = require("node:fs");
 const path = require("node:path");
 
-const NETWORK_SECURITY_CONFIG = `<?xml version="1.0" encoding="utf-8"?>
+const production = ["production", "hosted-test"].includes(process.env.EXPO_PUBLIC_GALLERY_PROFILE);
+const NETWORK_SECURITY_CONFIG = production ? `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config><base-config cleartextTrafficPermitted="false" /></network-security-config>
+` : `<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
   <!-- Local Docker API only (adb reverse / emulator host loopback). No global cleartext. -->
   <domain-config cleartextTrafficPermitted="true">
@@ -42,7 +45,8 @@ function withLocalhostCleartext(config) {
   return withAndroidManifest(config, (cfg) => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(cfg.modResults);
     app.$["android:networkSecurityConfig"] = "@xml/network_security_config";
-    delete app.$["android:usesCleartextTraffic"];
+    if (production) app.$["android:usesCleartextTraffic"] = "false";
+    else delete app.$["android:usesCleartextTraffic"];
     return cfg;
   });
 }

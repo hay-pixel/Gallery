@@ -8,6 +8,11 @@ import { useCatalogue } from "../../features/catalogue/catalogue-provider";
 import { SourcesScreen } from "../../features/sources/sources-screen";
 import { pickCanonicalImport } from "../../lib/catalogue/pick-import";
 import type { DiscoveredSourceItem, SourceAccessState } from "../../lib/catalogue/types";
+import { edgeRuntime } from "../../lib/edge/edge-runtime";
+import {
+  canonicalizeDiscoveredLocalMedia,
+  createExpoLocalFileByteReader,
+} from "../../lib/edge/media-discovery";
 import { getGallerySessionToken } from "../../lib/gallery-session";
 import {
   createExpoCanonicalImportPicker,
@@ -87,6 +92,52 @@ export default function SourcesRoute() {
     }
   }, []);
 
+  const handleAutoIndexLocal = useCallback(async () => {
+    try {
+      setBusyMessage("Discovering local media for canonical ingest…");
+      setStatusMessage(null);
+      const adapter = await createExpoMediaLibraryAdapter();
+      const page = await discoverLocalMediaSources(adapter, undefined, 60);
+      setDiscoveryAccess(page.accessState);
+      setDiscoveredItems(page.items);
+
+      if (page.accessState === "denied") {
+        setStatusMessage("Media permission denied. Enable Photos/Media access in Android Settings.");
+        return;
+      }
+      if (page.items.length === 0) {
+        setStatusMessage("No local media files discovered on this device.");
+        return;
+      }
+
+      setBusyMessage(`Hashing ${page.items.length} file(s) with SHA-256…`);
+      const reader = createExpoLocalFileByteReader();
+      const { batch, failed } = await canonicalizeDiscoveredLocalMedia(page.items, reader, {
+        onProgress: (p) => {
+          setBusyMessage(`Canonicalizing ${p.processed}/${p.total} media files…`);
+        },
+      });
+      if (batch.assets.length > 0) {
+        await importCanonicalBatch(batch);
+        await reloadFromCache();
+      }
+
+      const bgStarted = await edgeRuntime.startBackgroundIndexing("gpu", 250);
+      setStatusMessage(
+        `Catalogued ${batch.assets.length} canonical asset(s)` +
+          (failed > 0 ? ` (${failed} unreadable)` : "") +
+          (bgStarted
+            ? ". Background EmbeddingGemma 2 indexing queued."
+            : ". Native Android build enables background EmbeddingGemma 2 indexing."),
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      Alert.alert("Local discovery failed", message);
+    } finally {
+      setBusyMessage(null);
+    }
+  }, [importCanonicalBatch, reloadFromCache]);
+
   const handleImportCanonical = useCallback(async () => {
     try {
       setBusyMessage("Opening file picker…");
@@ -122,6 +173,7 @@ export default function SourcesRoute() {
           onTriggerPicker={handleImportCanonical}
           onConnectDrive={handleConnectDrive}
           onBrowseLocal={handleBrowseLocal}
+          onAutoIndexLocal={handleAutoIndexLocal}
           discoveredItems={discoveredItems}
           discoveryAccess={discoveryAccess}
           busyMessage={busyMessage}

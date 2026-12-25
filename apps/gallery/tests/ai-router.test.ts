@@ -134,7 +134,10 @@ describe("AI, Search, and Catalogue routers", () => {
     aiGateway.findVisuallySimilar.mockResolvedValue({ results: [] });
     const searchOutput = await caller.search.similar({ assetId: validHash });
     expect(searchOutput.results).toEqual([]);
-    expect(aiGateway.findVisuallySimilar).toHaveBeenCalledWith(validHash, 20);
+    expect(aiGateway.findVisuallySimilar).toHaveBeenCalledWith(validHash, 20, "image");
+    await caller.search.similar({ assetId: validHash, modality: "video", limit: 8 });
+    expect(aiGateway.findVisuallySimilar).toHaveBeenLastCalledWith(validHash, 8, "video");
+    await expect(caller.search.similar({ assetId: validHash, modality: "document" as any })).rejects.toThrow();
   });
 
   it("catalogue router updates review state and category", async () => {

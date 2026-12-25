@@ -13,6 +13,8 @@ import {
 import { createDriveAuthorizationUrl, listDriveFiles } from "./googleDrive";
 import { getDriveCallbackUri, isAllowedDriveReturnUri } from "./googleDriveRoutes";
 import { createDriveAccessGrant, createGallerySession } from "./session";
+import { assertRemoteImportAllowed, authorizeEnrollment, isProductionDeployment } from "./production";
+import { hostedModels } from "./hostedModels";
 
 
 function galleryDriveFile(ownerId: string, sourceId: number, file: Awaited<ReturnType<typeof listDriveFiles>>[number]) {
@@ -22,7 +24,8 @@ function galleryDriveFile(ownerId: string, sourceId: number, file: Awaited<Retur
 
 export const appRouter = router({
   health: publicProcedure.query(() => ({ ok: true as const })),
-  session: router({ create: publicProcedure.mutation(() => createGallerySession()) }),
+  session: router({ create: publicProcedure.input(z.object({ enrollmentCode: z.string().max(256).optional() }).optional()).mutation(({ input }) => createGallerySession(authorizeEnrollment(input?.enrollmentCode))) }),
+  hosted: router({ models: sessionProcedure.query(() => hostedModels()) }),
   ai: router({
     health: publicProcedure.query(async () => {
       const raw = await aiGatewayClient.health();
@@ -75,12 +78,62 @@ export const appRouter = router({
       .input(
         z.object({
           assetId: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+          modality: z.enum(["image", "audio", "video"]).default("image"),
           limit: z.number().int().min(1).max(50).default(20),
         }),
       )
       .query(async ({ input }) => {
-        return aiGatewayClient.findVisuallySimilar(input.assetId, input.limit);
+        return aiGatewayClient.findVisuallySimilar(input.assetId, input.limit, input.modality);
       }),
+    natural: sessionProcedure
+      .input(
+        z.object({
+          query: z.string().min(1).max(500),
+          modalities: z.array(z.enum(["image", "audio", "video"])).optional(),
+          limit: z.number().int().min(1).max(50).default(20),
+          filters: z.record(z.string(), z.unknown()).optional(),
+        }),
+      )
+      .query(async ({ input }) => {
+        try {
+          return await aiGatewayClient.searchNatural(
+            input.query,
+            input.modalities ?? ["image", "audio", "video"],
+            input.limit,
+            input.filters,
+          );
+        } catch (err) {
+          return {
+            available: false,
+            results: [],
+            error: isProductionDeployment() ? "Server search unavailable" : err instanceof Error ? err.message : String(err),
+          };
+        }
+      }),
+    albums: sessionProcedure.query(async () => {
+      try {
+        return await aiGatewayClient.getSmartAlbums();
+      } catch (err) {
+        return {
+          available: false,
+          albums: [],
+          error: isProductionDeployment() ? "Server search unavailable" : err instanceof Error ? err.message : String(err),
+        };
+      }
+    }),
+    modelStatus: publicProcedure.query(async () => {
+      if (isProductionDeployment()) return { available: false, artifact: null, active_provider: null, error: "Server model details are private" };
+      try {
+        return await aiGatewayClient.getModelStatus();
+      } catch (err) {
+        return {
+          available: false,
+          artifact: null,
+          active_provider: null,
+          error: isProductionDeployment() ? "Server search unavailable" : err instanceof Error ? err.message : String(err),
+        };
+      }
+    }),
   }),
   catalogue: router({
     files: sessionProcedure.query(async () => {
@@ -130,6 +183,7 @@ export const appRouter = router({
         }),
       )
       .mutation(async ({ input }) => {
+        assertRemoteImportAllowed();
         return aiGatewayClient.scanDirectory(input.path, input.sourceId, input.recursive);
       }),
     importExtract: sessionProcedure
@@ -140,6 +194,7 @@ export const appRouter = router({
         }),
       )
       .mutation(async ({ input }) => {
+        assertRemoteImportAllowed();
         return aiGatewayClient.importExtract(input.path, input.sourceId);
       }),
   }),

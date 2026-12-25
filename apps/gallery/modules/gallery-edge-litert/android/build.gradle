@@ -1,0 +1,55 @@
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+
+group = 'com.ollamabinsaden.gallery.edge'
+version = '1.0.0'
+
+android {
+  namespace "com.ollamabinsaden.gallery.edge"
+  compileSdkVersion safeExtGet("compileSdkVersion", 35)
+
+  defaultConfig {
+    minSdkVersion safeExtGet("minSdkVersion", 24)
+    targetSdkVersion safeExtGet("targetSdkVersion", 35)
+    ndk {
+      abiFilters "arm64-v8a"
+    }
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  kotlinOptions {
+    jvmTarget = "17"
+    // Required by com.google.ai.edge.litertlm:litertlm-android:0.20.1+ (Kotlin metadata 2.4.0)
+    freeCompilerArgs += ["-Xskip-metadata-version-check"]
+  }
+
+  packagingOptions {
+    jniLibs {
+      pickFirsts += ["**/liblitertlm_jni.so"]
+    }
+  }
+}
+
+repositories {
+  google()
+  mavenCentral()
+}
+
+dependencies {
+  implementation project(':expo-modules-core')
+  implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:${safeExtGet('kotlinVersion', '2.0.21')}"
+  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0"
+  implementation "androidx.work:work-runtime-ktx:2.10.0"
+  implementation "androidx.core:core-ktx:1.15.0"
+
+  // Google AI Edge LiteRT-LM native Android runtime (Apache-2.0)
+  implementation "com.google.ai.edge.litertlm:litertlm-android:0.20.1"
+}
+
+def safeExtGet(prop, fallback) {
+  rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
+}

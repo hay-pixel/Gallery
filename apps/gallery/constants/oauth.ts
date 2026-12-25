@@ -1,8 +1,9 @@
 import * as Linking from "expo-linking";
 import * as ReactNative from "react-native";
 import { getRuntimeApiBaseOverride } from "../lib/api-base";
+import { isHostedTestGallery, isReleaseGallery, requireProductionOrigin } from "../lib/deployment-profile";
 
-const schemeFromBundleId = "ollamabinsaden-gallery";
+const schemeFromBundleId = isHostedTestGallery ? "ollamabinsaden-gallery-test" : "ollamabinsaden-gallery";
 
 const env = {
   portal: process.env.EXPO_PUBLIC_OAUTH_PORTAL_URL ?? "",
@@ -22,8 +23,8 @@ export const OWNER_NAME = env.ownerName;
 export const API_BASE_URL = env.apiBaseUrl;
 /** Local Docker Compose web publish port (host). AI/Ollama stay on the Compose network. */
 export const DEFAULT_DOCKER_API_URL = "http://127.0.0.1:3001";
-/** @deprecated Use DEFAULT_DOCKER_API_URL — AWS sslip endpoint is no longer the APK default. */
-export const DEFAULT_PRODUCTION_API_URL = DEFAULT_DOCKER_API_URL;
+/** Production is explicitly configured at build time; no guessed host. */
+export const DEFAULT_PRODUCTION_API_URL = isReleaseGallery ? requireProductionOrigin(API_BASE_URL) : "";
 
 /**
  * Get the API base URL, deriving from current hostname if not set.
@@ -31,7 +32,9 @@ export const DEFAULT_PRODUCTION_API_URL = DEFAULT_DOCKER_API_URL;
  * (adb reverse tcp:3001 tcp:3001) or emulator host loopback — not AWS.
  */
 export function getApiBaseUrl(): string {
+  if (isReleaseGallery) return DEFAULT_PRODUCTION_API_URL;
   const runtimeOverride = getRuntimeApiBaseOverride();
+  if (isHostedTestGallery) return runtimeOverride ? requireProductionOrigin(runtimeOverride) : "";
   if (runtimeOverride) {
     return runtimeOverride;
   }

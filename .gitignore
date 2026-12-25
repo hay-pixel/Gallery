@@ -56,3 +56,12 @@ web-dist/
 # Local toolchain installs (pnpm prefix, etc.)
 .tools/
 .tmp/
+
+# Production signing and deploy material
+*.jks
+*.keystore
+*.pem
+*.p12
+*.key
+*.apk
+*.aab

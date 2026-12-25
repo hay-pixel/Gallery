@@ -1,6 +1,8 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import React from "react";
+import React, { useState } from "react";
 import {
+  ActivityIndicator,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -10,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { CatalogueAssetView } from "../../lib/catalogue/types";
+import { edgeRuntime, type VisualSimilarResponse } from "../../lib/edge/edge-runtime";
 import { formatBytes } from "../../lib/pixeldrive";
 
 export type AssetDetailSheetProps = {
@@ -20,7 +23,39 @@ export type AssetDetailSheetProps = {
 
 export function AssetDetailSheet({ view, onClose, onApproveReview }: AssetDetailSheetProps) {
   const insets = useSafeAreaInsets();
+  const [similarResp, setSimilarResp] = useState<VisualSimilarResponse | null>(null);
+  const [loadingSimilar, setLoadingSimilar] = useState(false);
+
   if (!view) return null;
+
+  const isVideo = view.asset.mime_type.startsWith("video/");
+  const isAudio = view.asset.mime_type.startsWith("audio/");
+  const modality: "image" | "audio" | "video" = isVideo ? "video" : isAudio ? "audio" : "image";
+  const previewUri =
+    view.annotations.previewDataUri ??
+    (view.asset.mime_type.startsWith("image/") &&
+    (view.asset.storage_locator.startsWith("file://") ||
+      view.asset.storage_locator.startsWith("content://") ||
+      view.asset.storage_locator.startsWith("data:image/"))
+      ? view.asset.storage_locator
+      : null);
+
+  const handleFindSimilar = async () => {
+    setLoadingSimilar(true);
+    try {
+      const resp = await edgeRuntime.findVisuallySimilar(view.asset.asset_id, modality, 8);
+      setSimilarResp(resp);
+    } catch (err) {
+      setSimilarResp({
+        available: false,
+        source: "unavailable",
+        reason: err instanceof Error ? err.message : String(err),
+        hits: [],
+      });
+    } finally {
+      setLoadingSimilar(false);
+    }
+  };
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -35,7 +70,19 @@ export function AssetDetailSheet({ view, onClose, onApproveReview }: AssetDetail
                   { backgroundColor: view.annotations.previewColor ?? "#2F80ED" },
                 ]}
               >
-                <MaterialIcons name="image" size={36} color="#FFFFFF" />
+                {previewUri ? (
+                  <Image
+                    source={{ uri: previewUri }}
+                    style={styles.previewImg}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <MaterialIcons
+                    name={isVideo ? "videocam" : isAudio ? "audiotrack" : "image"}
+                    size={36}
+                    color="#FFFFFF"
+                  />
+                )}
               </View>
               <Text style={styles.title}>{view.displayName}</Text>
               <Text style={styles.subtitle}>
@@ -67,6 +114,42 @@ export function AssetDetailSheet({ view, onClose, onApproveReview }: AssetDetail
                   view.annotations.userNotes ||
                   "No stored description available for this record."}
               </Text>
+            </View>
+
+            <View style={styles.section}>
+              <View style={styles.simHeader}>
+                <Text style={styles.sectionTitle}>Visual / Acoustic Similarity</Text>
+                <Pressable onPress={() => void handleFindSimilar()} style={styles.simBtn}>
+                  <MaterialIcons name="compare" size={14} color="#080D18" />
+                  <Text style={styles.simBtnText}>Find Similar</Text>
+                </Pressable>
+              </View>
+              {loadingSimilar ? <ActivityIndicator color="#50D4FF" /> : null}
+              {similarResp && !similarResp.available ? (
+                <Text style={styles.occLoc}>{similarResp.reason}</Text>
+              ) : null}
+              {similarResp?.available && similarResp.hits.length === 0 ? (
+                <Text style={styles.occLoc}>
+                  No indexed neighbours yet for this asset in the active similarity index.
+                </Text>
+              ) : null}
+              {similarResp?.available && similarResp.hits.length > 0 ? (
+                <View style={styles.simList}>
+                  {similarResp.hits.map((hit) => (
+                    <View key={hit.assetId} style={styles.simRow}>
+                      <Text style={styles.simAssetId} numberOfLines={1}>
+                        {hit.assetId}
+                      </Text>
+                      <Text style={styles.simScore}>
+                        {(hit.score * 100).toFixed(1)}% ·{" "}
+                        {hit.relationshipType === "near_duplicate_candidate"
+                          ? "Near-duplicate candidate"
+                          : "Visually similar"}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
             </View>
 
             {view.analysis?.tags && view.analysis.tags.length > 0 ? (
@@ -142,11 +225,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   visual: {
-    width: 72,
-    height: 72,
+    width: 88,
+    height: 88,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+  },
+  previewImg: {
+    width: "100%",
+    height: "100%",
   },
   title: {
     color: "#F4F7FB",
@@ -209,6 +297,45 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
+  simHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  simBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#50D4FF",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  simBtnText: {
+    color: "#080D18",
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  simList: {
+    gap: 6,
+    marginTop: 4,
+  },
+  simRow: {
+    backgroundColor: "#11192C",
+    borderRadius: 8,
+    padding: 8,
+    gap: 2,
+  },
+  simAssetId: {
+    color: "#F4F7FB",
+    fontSize: 11,
+    fontFamily: "monospace",
+  },
+  simScore: {
+    color: "#56D49A",
+    fontSize: 10,
+    fontWeight: "700",
+  },
   tagWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -257,4 +384,3 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 });
-

@@ -50,6 +50,9 @@ export interface AskAIResponse {
 
 export interface VisuallySimilarResult {
   asset_id: string;
+  content_hash: string;
+  index_id: string;
+  modality: string;
   score: number;
   relationship: string;
   analysis_id?: string;
@@ -171,10 +174,10 @@ export class AIGatewayClient {
     });
   }
 
-  async findVisuallySimilar(assetId: string, limit: number = 20): Promise<{ results: VisuallySimilarResult[] }> {
+  async findVisuallySimilar(assetId: string, limit: number = 20, modality: "image" | "audio" | "video" = "image"): Promise<{ results: VisuallySimilarResult[] }> {
     return this.request<{ results: VisuallySimilarResult[] }>("/search/similar", {
       method: "POST",
-      body: JSON.stringify({ asset_id: assetId, limit }),
+      body: JSON.stringify({ asset_id: assetId, limit, modality }),
     });
   }
 
@@ -208,6 +211,30 @@ export class AIGatewayClient {
     return this.request<IngestSummaryResponse>("/ingest/import-extract", {
       method: "POST",
       body: JSON.stringify({ path: exportPath, source_id: sourceId }),
+    });
+  }
+
+  async searchNatural(
+    query: string,
+    modalities: string[] = ["image", "audio", "video"],
+    limit: number = 20,
+    filters?: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("/search/natural", {
+      method: "POST",
+      body: JSON.stringify({ query, modalities, limit, filters }),
+    });
+  }
+
+  async getSmartAlbums(): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("/search/albums", {
+      method: "GET",
+    });
+  }
+
+  async getModelStatus(): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("/models/status", {
+      method: "GET",
     });
   }
 }

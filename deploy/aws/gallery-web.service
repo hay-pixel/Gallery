@@ -1,22 +1,19 @@
 [Unit]
-Description=Gallery Web Application & API Server
-After=network.target gallery-ai.service
+Description=Gallery public-facing API (behind Caddy)
+After=network.target mysql.service gallery-ai.service
+Requires=mysql.service
 Wants=gallery-ai.service
+RequiresMountsFor=/var/lib/gallery
 
 [Service]
 Type=simple
 User=gallery
 Group=gallery
-WorkingDirectory=/opt/gallery/apps/gallery
-Environment="NODE_ENV=production"
-Environment="PORT=3000"
-Environment="AI_GATEWAY_URL=http://127.0.0.1:8002"
-EnvironmentFile=-/etc/gallery/gallery-web.env
+WorkingDirectory=/opt/gallery/current/apps/gallery
+EnvironmentFile=/etc/gallery/gallery-web.env
 ExecStart=/usr/bin/node dist/index.mjs
-Restart=always
+Restart=on-failure
 RestartSec=5s
-
-# Hardening & Security
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true

@@ -90,6 +90,7 @@ export async function createExpoMediaLibraryAdapter(): Promise<MediaLibraryAdapt
         mediaType: [
           MediaLibrary.MediaType.photo,
           MediaLibrary.MediaType.video,
+          MediaLibrary.MediaType.audio,
         ],
         sortBy: [[MediaLibrary.SortBy.modificationTime, false]],
       });

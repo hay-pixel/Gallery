@@ -16,28 +16,26 @@ export type OllamaSettingsScreenProps = {
 };
 
 export function OllamaSettingsScreen({ health, models: fallbackModels }: OllamaSettingsScreenProps) {
-  let healthQuery: any = null;
+  let healthData: { ollama: { reachable: boolean; version?: string } } | undefined;
+  let modelsData: { name: string }[] | undefined;
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    healthQuery = trpc.ai.health.useQuery(undefined, { retry: 1 });
+    healthData = trpc.ai.health.useQuery(undefined, { retry: 1 }).data;
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    modelsData = trpc.hosted.models.useQuery(undefined, { retry: false }).data;
   } catch {
-    healthQuery = null;
+    healthData = undefined;
   }
 
-  const isLiveConnected = healthQuery?.data?.ollama?.reachable ?? false;
+  const isLiveConnected = healthData?.ollama?.reachable ?? false;
   const isReady = isLiveConnected || health.state === "ready";
 
   const detailText = isLiveConnected
-    ? `Private Ollama daemon v${healthQuery.data?.ollama?.version ?? "0.40.1"} is connected and active on the backend (${healthQuery.data?.ollama?.latency_ms ?? 1}ms latency).`
+    ? `Private Ollama daemon is reachable on the backend${healthData?.ollama?.version ? ` (v${healthData.ollama.version})` : ""}.`
     : health.detail;
 
   const displayModels: OllamaModel[] = isLiveConnected
-    ? [
-        {
-          name: "mistral:latest",
-          capabilities: ["grounded_answer", "query_planning", "explanation"],
-        },
-      ]
+    ? (modelsData ?? []).map((model) => ({ name: model.name, capabilities: [] }))
     : fallbackModels;
 
   return (
@@ -64,8 +62,8 @@ export function OllamaSettingsScreen({ health, models: fallbackModels }: OllamaS
         <Text style={styles.cardTitle}>Managed Models</Text>
         <Text style={styles.cardSub}>
           {displayModels.length > 0
-            ? `${displayModels.length} model(s) available on backend.`
-            : "No server-managed Ollama models are currently reachable."}
+            ? `${displayModels.length} model(s) configured by the operator; availability is not inferred from configuration.`
+            : "No operator-approved model catalogue is available."}
         </Text>
 
         {displayModels.map((m) => (

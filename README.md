@@ -4,7 +4,7 @@ Standalone universal file library: authorized sources, unified catalogue, browse
 
 ## Current status
 
-The Expo/React Native + Node app, read-only Google Drive OAuth, canonical catalogue domain (import, atomic merge, two-slot offline cache, local source discovery, session isolation, companion launcher), image-v1 Analysis, visual/metadata/semantic/hybrid Search (`services/search`), Analysis→Search bridge, private Ollama service adapter (`services/ollama`), universal source ingestion engine (`services/ingest.py`), and localhost AI Gateway (`services/gateway.py`) are implemented and tested. Live production AWS infrastructure provisioning and physical device release verification remain pending.
+The Expo/React Native + Node app, read-only Google Drive OAuth, canonical catalogue domain (import, atomic merge, two-slot offline cache, local source discovery, session isolation, companion launcher), image-v1 Analysis, visual/metadata/semantic/hybrid Search (`services/search`), versioned **EmbeddingGemma 2 740M** multimodal embedding provider (text, image, audio, video segments) with persistent SQLite v3 vector storage, native Android ARM64 LiteRT-LM Expo bridge (`apps/gallery/modules/gallery-edge-litert/`), offline-first mobile UI with Model Manager and Intelligent Albums, Analysis→Search bridge, private Ollama service adapter (`services/ollama`), universal source ingestion engine (`services/ingest.py`), localhost AI Gateway (`services/gateway.py`), and x86-64 GitHub Actions ARM64 Android build workflow (`.github/workflows/android-build.yml`) are implemented and verified in automated tests. Physical Galaxy S23 Ultra on-device APK/GPU benchmarking remains pending hardware execution (see [Edge Rebuild Report](docs/EDGE-REBUILD-REPORT.md)). This integration branch restores an optional AWS production profile while retaining the local-first runtime. Live deployment and a production-signed APK remain subject to the acceptance gates.
 
 ## Layout
 
@@ -15,7 +15,7 @@ The Expo/React Native + Node app, read-only Google Drive OAuth, canonical catalo
 - `services/ingest.py` & `services/gateway.py`: universal source connector/ingestion engine and unified localhost AI Gateway.
 - `contracts/`: pinned asset JSON Schema and source/version manifest.
 - `docs/contracts/`: accepted Analysis, VisualFeature, Search, Query, Ollama contracts.
-- `tests/`: integration/evaluation; `deploy/aws/`: deployment plan.
+- `tests/`: integration/evaluation; `deploy/aws/`: production deployment configuration and runbook.
 
 ## Independence and source model
 
@@ -74,7 +74,7 @@ Tests use fixture backends. Real model verification needs dependencies/cache in 
 3. **Analysis integration:** durable jobs/retries, model revisions, immutable result history, preferred results, tags/OCR/features, truthful availability.
 4. **Ollama:** health/capabilities, model selection, query interpretation, bounded retrieval tools, streaming grounded answers, real asset citations and exact provenance.
 5. **Product UX:** browse, categories/albums/views, review overrides, duplicate/similarity workflows, source management, conversational discovery.
-6. **AWS release:** frontend/API, private workers/Ollama, durable media/catalogue/index/model storage, deployed OAuth callbacks, backups and metrics.
+6. **Local-first release:** offline Android/desktop inference, durable local catalogue/index/model storage, optional self-hosted services, backups and verification.
 7. **Acceptance:** independently connect a source; import Extract output; use real Analysis/Search/Ollama; restart; verify provenance, annotations, persistence, and degraded behavior.
 
 Basic browse and deterministic search must work without Ollama. Raw port 11434 stays private. Clients call Gallery's backend; model/web keys stay server-side. Bound tools by schema, timeout, and result count; never invent asset citations.
@@ -83,11 +83,9 @@ Basic browse and deterministic search must work without Ollama. Raw port 11434 s
 
 Extract owns the asset schema; `contracts/` pins the migrated v1 snapshot and exact source provenance. Upgrade from tagged releases and run compatibility tests. Collection v1 must define manifest/version, assets, all source occurrences, checksums, relative locators, and idempotent import. Map files into authorized Gallery storage rather than assuming Extract's absolute paths. File export/import comes first; authenticated API/object-storage transport can follow.
 
-## AWS plan
+## Local-first direction
 
-Profile `ollamabinsaden`; selected Region `ap-southeast-2`. Initial candidate: EC2/Linux for Analysis/Search/Ollama, EBS for durable model/index state, separately served app/API. Evaluate S3 media and managed MySQL after cost/workload review. Confirm project service eligibility and CPU/RAM/GPU needs before provisioning. Use service roles and CI OIDC. No infrastructure was deployed by this split.
-
-Independent repositories/releases can initially share a host, with separate identities, configuration, and storage. Assist remains optional.
+See [Edge rebuild](docs/EDGE-REBUILD.md). Local development does not require AWS. For an optional single-operator hosted backend and signed standalone APK, see [production integration](docs/PRODUCTION-INTEGRATION.md) and [AWS runbook](deploy/aws/DEPLOYMENT.md). Ollama and MySQL remain existing optional/configurable runtime components pending separately tested local replacements.
 
 ## Migration evidence
 

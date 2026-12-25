@@ -1,18 +1,9 @@
-# AWS deployment implementation plan
+# Gallery AWS production profile
 
-Target environment:
-- Selected Region: `ap-southeast-2` (Sydney)
-- Developer/project profile: `ollamabinsaden`
-- Deployment runbook: [DEPLOYMENT.md](DEPLOYMENT.md)
+Target: AWS project ollamabinsaden, Sydney ap-southeast-2. Ubuntu 24.04 x86-64 dedicated EC2 host, encrypted dedicated EBS; optional local development remains independent.
 
-## Packaged Deployment Artifacts
+Start with [deployment runbook](DEPLOYMENT.md). The sole supported installer is root install-on-ec2.sh; bootstrap.sh delegates to it. Node port 3000, Python production port 8002, Ollama port 11434, MySQL 3306 are private. Caddy terminates HTTPS. The local Docker/Python default remains 8000 where applicable.
 
-- [DEPLOYMENT.md](DEPLOYMENT.md): End-to-end operational guide, security group configuration, and verification steps.
-- [install-on-ec2.sh](../../install-on-ec2.sh): Automated installation and bootstrap script on the EC2 target instance.
-- [deploy-to-ec2.sh](deploy-to-ec2.sh): Linode-to-EC2 bundle deployment trigger script.
-- [mount-ebs.sh](mount-ebs.sh): Script to safely format and mount the persistent EBS volume at `/var/lib/gallery` for model weights, analysis store, and SQLite search index.
-- [gallery-ai.service](gallery-ai.service): Systemd unit for the private Python AI Gateway (`services/gateway.py`) on `127.0.0.1:8000`.
-- [gallery-web.service](gallery-web.service): Systemd unit for the Node.js API server (`dist/index.mjs`) on `127.0.0.1:3000`.
-- [ollama.service](ollama.service): Systemd unit for the private Ollama daemon bound strictly to `127.0.0.1:11434`.
+Use the existing approved EC2 host where possible. Optional infrastructure.yaml describes a new host, encrypted volume, stable public IP and narrow security group; it provisions nothing by itself.
 
-See the root [README.md](../../README.md) for product-specific scope and contracts. Historical Azure addresses, paths, and host assumptions are not the current target.
+**Existing/shared EC2:** read [existing-host migration](EXISTING-HOST.md) instead of the fresh-host installer. The latter intentionally refuses to take over a running Nginx or legacy Gallery installation.

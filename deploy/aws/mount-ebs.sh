@@ -1,54 +1,38 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# mount-ebs.sh: Mount persistent EBS data volume for Gallery on EC2
-# Target Region: ap-southeast-2 (Sydney)
-# Project Profile: ollamabinsaden
-# ==============================================================================
+# Mount an explicitly selected, dedicated EBS filesystem. Never format implicitly.
 set -euo pipefail
-
-MOUNT_POINT="/var/lib/gallery"
-DEVICE="${1:-/dev/nvme1n1}"
-SERVICE_USER="gallery"
-
-echo "==> Setting up Gallery EBS storage on ${DEVICE} at ${MOUNT_POINT}..."
-
-if [ ! -b "${DEVICE}" ]; then
-  echo "ERROR: Device ${DEVICE} does not exist. Check attached EBS volume." >&2
-  exit 1
+[[ $EUID -eq 0 ]] || { echo "Run as root" >&2; exit 1; }
+dev="$(readlink -f "${1:?Supply the dedicated EBS block device (prefer /dev/disk/by-id/...)}")"
+target=/var/lib/gallery
+[[ -b "$dev" ]] || { echo "Not a block device" >&2; exit 1; }
+# Reject root disk (including its parent), partitions with mounted children, and other mounted filesystems.
+root_src="$(findmnt -nro SOURCE /)"
+root_src="$(readlink -f "$root_src")"
+if lsblk -snrpo NAME "$root_src" | grep -Fxq "$dev"; then echo "Refusing root disk" >&2; exit 1; fi
+mkdir -p "$target"
+if mountpoint -q "$target"; then
+  [[ "$(readlink -f "$(findmnt -nro SOURCE "$target")")" == "$dev" ]] || { echo "Wrong data volume mounted" >&2; exit 1; }
+else
+  [[ -z "$(find "$target" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo "Existing unmounted state; refusing to obscure it" >&2; exit 1; }
+  if lsblk -nrpo MOUNTPOINTS "$dev" | grep -q '[^[:space:]]'; then echo "Volume or child is already mounted" >&2; exit 1; fi
+  [[ "$(lsblk -nrpo NAME "$dev" | wc -l)" == 1 ]] || { echo "Partitioned disk; specify intended partition" >&2; exit 1; }
+  if ! blkid "$dev" >/dev/null 2>&1; then
+    [[ "${GALLERY_INITIALIZE_EBS:-0}" == 1 ]] || { echo "Blank volume; set GALLERY_INITIALIZE_EBS=1 only for new data volume" >&2; exit 1; }
+    [[ -z "$(wipefs -n --noheadings -o TYPE "$dev")" ]] || { echo "Existing signature; refusing format" >&2; exit 1; }
+    mkfs.ext4 -L gallery-data "$dev"
+  fi
+  [[ "$(blkid -s TYPE -o value "$dev")" == ext4 ]] || { echo "Expected ext4" >&2; exit 1; }
+  mount "$dev" "$target"
 fi
-
-# Format with ext4 if no filesystem exists
-if ! blkid "${DEVICE}" >/dev/null 2>&1; then
-  echo "==> Formatting ${DEVICE} with ext4..."
-  mkfs.ext4 -L gallery-data "${DEVICE}"
-fi
-
-# Create mount point
-mkdir -p "${MOUNT_POINT}"
-
-# Mount volume
-if ! mountpoint -q "${MOUNT_POINT}"; then
-  echo "==> Mounting ${DEVICE} to ${MOUNT_POINT}..."
-  mount "${DEVICE}" "${MOUNT_POINT}"
-fi
-
-# Ensure fstab entry exists for persistence across reboots
-UUID=$(blkid -s UUID -o value "${DEVICE}")
-if ! grep -qs "${UUID}" /etc/fstab; then
-  echo "UUID=${UUID} ${MOUNT_POINT} ext4 defaults,nofail 0 2" >> /etc/fstab
-  echo "==> Added ${UUID} to /etc/fstab"
-fi
-
-# Ensure directories exist with correct permissions
-mkdir -p \
-  "${MOUNT_POINT}/analysis" \
-  "${MOUNT_POINT}/ollama/models" \
-  "${MOUNT_POINT}/uploads"
-
-if id "${SERVICE_USER}" >/dev/null 2>&1; then
-  chown -R "${SERVICE_USER}:${SERVICE_USER}" "${MOUNT_POINT}"
-  chmod 750 "${MOUNT_POINT}"
-fi
-
-echo "==> EBS storage setup complete. Current usage:"
-df -h "${MOUNT_POINT}"
+uuid="$(blkid -s UUID -o value "$dev")"
+entry="UUID=$uuid $target ext4 defaults 0 2"
+existing="$(awk -v p="$target" '$2 == p {print $1}' /etc/fstab)"
+[[ -z "$existing" || "$existing" == "UUID=$uuid" ]] || { echo "Conflicting fstab entry" >&2; exit 1; }
+[[ -n "$existing" ]] || printf '%s\n' "$entry" >> /etc/fstab
+chown root:gallery "$target"
+chmod 1775 "$target" # gallery can create SQLite; sticky bit protects root/mysql-owned entries
+install -d -o root -g root -m 0700 "$target/backups"
+for dir in analysis ollama ollama/models uploads imports cache cache/torch; do
+  install -d -o gallery -g gallery -m 0750 "$target/$dir"
+done
+mountpoint -q "$target"
