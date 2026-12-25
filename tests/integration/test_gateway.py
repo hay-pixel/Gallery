@@ -67,7 +67,8 @@ def test_gateway_end_to_end_ingest_search_and_grounded_ask(tmp_path: Path) -> No
         # 1. Check /health
         health = _get_json(base_url, "/health")
         assert health["status"] == "ok"
-        assert health["analysis_service"] is True
+        assert health["analysis_service"] is (server.gateway_state.analysis is not None)  # type: ignore[attr-defined]
+        # Metadata-only fixture runs remain usable even without optional TorchVision weights.
         assert health["search_service"] is True
         assert health["ingest_service"] is True
 

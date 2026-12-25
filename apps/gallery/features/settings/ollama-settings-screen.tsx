@@ -16,26 +16,26 @@ export type OllamaSettingsScreenProps = {
 };
 
 export function OllamaSettingsScreen({ health, models: fallbackModels }: OllamaSettingsScreenProps) {
-  let healthQuery: ReturnType<typeof trpc.ai.health.useQuery> | null = null;
-  let modelsQuery: ReturnType<typeof trpc.hosted.models.useQuery> | null = null;
+  let healthData: { ollama: { reachable: boolean; version?: string } } | undefined;
+  let modelsData: { name: string }[] | undefined;
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    healthQuery = trpc.ai.health.useQuery(undefined, { retry: 1 });
+    healthData = trpc.ai.health.useQuery(undefined, { retry: 1 }).data;
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    modelsQuery = trpc.hosted.models.useQuery(undefined, { retry: false });
+    modelsData = trpc.hosted.models.useQuery(undefined, { retry: false }).data;
   } catch {
-    healthQuery = null;
+    healthData = undefined;
   }
 
-  const isLiveConnected = healthQuery?.data?.ollama?.reachable ?? false;
+  const isLiveConnected = healthData?.ollama?.reachable ?? false;
   const isReady = isLiveConnected || health.state === "ready";
 
   const detailText = isLiveConnected
-    ? `Private Ollama daemon is reachable on the backend${healthQuery?.data?.ollama?.version ? ` (v${healthQuery.data.ollama.version})` : ""}.`
+    ? `Private Ollama daemon is reachable on the backend${healthData?.ollama?.version ? ` (v${healthData.ollama.version})` : ""}.`
     : health.detail;
 
   const displayModels: OllamaModel[] = isLiveConnected
-    ? (modelsQuery?.data ?? []).map((model) => ({ name: model.name, capabilities: [] }))
+    ? (modelsData ?? []).map((model) => ({ name: model.name, capabilities: [] }))
     : fallbackModels;
 
   return (

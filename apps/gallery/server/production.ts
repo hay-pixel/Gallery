@@ -16,7 +16,7 @@ export function validateProductionConfig() {
   if (process.env.AI_GATEWAY_URL !== "http://127.0.0.1:8002" || process.env.PORT !== "3000" || process.env.HOST !== "127.0.0.1")
     throw new Error("Production services must use loopback ports 3000 and 8002");
 }
-export function authorizeEnrollment(candidate?: string): string | undefined {
+export function authorizeEnrollment(candidate?: string): typeof GALLERY_OPERATOR_OWNER_ID | undefined {
   if (!isProductionDeployment()) return undefined;
   const wanted = process.env.GALLERY_ENROLLMENT_CODE ?? "";
   const digest = (value: string) => crypto.createHash("sha256").update(value).digest();

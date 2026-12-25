@@ -30,3 +30,6 @@ For local production APK assembly on a suitable x86-64 Android build host: set E
 - [ ] Backup replicated securely and recovery exercised.
 
 Do not mark any live gate complete without evidence. Backend/provider sharing is single-operator only; multi-user catalogue isolation, rate limits and account recovery remain future work.
+
+## Existing host readiness
+Read-only SSM inventory found a running legacy Gallery stack with Nginx, MySQL and Docker Ollama on Ubuntu 26.04; the local API, AI gateway and Ollama checks returned HTTP 200. No dedicated EBS data volume is attached. Use the conservative [existing-host migration plan](../deploy/aws/EXISTING-HOST.md) rather than overwriting its proxy, database or state. Existing health checks do not verify the integration branch is running. Host authentication was verified via SSM; no production changes have been made.

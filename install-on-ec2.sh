@@ -6,6 +6,10 @@ set -euo pipefail
 dev="${1:?Supply dedicated EBS device}"
 domain="${2:?Supply public DNS hostname}"
 source /etc/os-release
+# This installer owns the entire dedicated host proxy and service layout. Never replace an existing shared proxy or legacy Gallery layout.
+if systemctl is-active --quiet nginx || { [[ -d /opt/gallery ]] && [[ ! -L /opt/gallery/current ]] && [[ -n "$(find /opt/gallery -mindepth 1 -maxdepth 1 -print -quit)" ]]; }; then
+  echo "Existing host detected. Stop here and use deploy/aws/EXISTING-HOST.md for an approved upgrade." >&2; exit 1
+fi
 [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]] || { echo "Ubuntu 24.04 required" >&2; exit 1; }
 cd "$(dirname "$(readlink -f "$0")")"
 source_dir="$PWD"
