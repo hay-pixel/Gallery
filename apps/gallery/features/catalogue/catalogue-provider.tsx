@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 import { applyGalleryAnnotation, type GalleryAnnotationPatch } from "../../lib/catalogue/annotations";
+import { isRemoteInferenceGallery } from "../../lib/deployment-profile";
 import { galleryDeviceCache } from "../../lib/catalogue/device-cache";
 import {
   createEmptyCatalogueSnapshot,
@@ -54,7 +55,7 @@ export function CatalogueProvider({
         setSnapshot(cached);
       } else {
         // Fall back to sample fixtures if cache is uninitialized
-        const sample = snapshotFromFixtures(true);
+        const sample = isRemoteInferenceGallery ? createEmptyCatalogueSnapshot() : snapshotFromFixtures(true);
         setSnapshot(sample);
         await galleryDeviceCache.write(sample);
       }

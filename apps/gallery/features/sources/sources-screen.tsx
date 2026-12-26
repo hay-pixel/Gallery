@@ -13,6 +13,7 @@ import type {
   GalleryCatalogueSnapshotV1,
   SourceAccessState,
 } from "../../lib/catalogue/types";
+import { isRemoteInferenceGallery } from "../../lib/deployment-profile";
 import { LocalSourceBrowser } from "./local-source-browser";
 
 export type SourcesScreenProps = {
@@ -92,7 +93,7 @@ export function SourcesScreen({
         </View>
       ) : null}
 
-      <Pressable
+      {!isRemoteInferenceGallery ? <Pressable
         onPress={() => {
           void onAutoIndexLocal?.();
         }}
@@ -108,7 +109,7 @@ export function SourcesScreen({
           </Text>
         </View>
         <MaterialIcons name="chevron-right" size={20} color="#50D4FF" />
-      </Pressable>
+      </Pressable> : null}
 
       <Pressable
         onPress={() => {

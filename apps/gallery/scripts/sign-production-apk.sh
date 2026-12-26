@@ -25,10 +25,10 @@ expected="$(printf '%s' "$GALLERY_SIGNER_SHA256" | tr -d ':' | tr 'A-F' 'a-f')"
 grep -F "package: name='com.ollamabinsaden.gallery' versionCode='9' versionName='1.2.0'" "$dir/manifest.txt"
 unzip -Z1 "$apk" > "$dir/entries.txt"
 grep -Fx 'assets/index.android.bundle' "$dir/entries.txt"
-grep -Fx 'lib/arm64-v8a/liblitertlm_jni.so' "$dir/entries.txt"
+if grep -iE 'litertlm.*\.so$' "$dir/entries.txt"; then echo "Unexpected local inference library" >&2; exit 1; fi
 test "$(awk -F/ '/^lib\// { print $2 }' "$dir/entries.txt" | sort -u)" = arm64-v8a
 unzip -p "$apk" assets/index.android.bundle | strings > "$dir/bundle-strings.tmp"
 grep -F "$EXPO_PUBLIC_API_BASE_URL" "$dir/bundle-strings.tmp" >/dev/null
-! grep -E 'mysql://[^ ]+:[^ ]+@|gallery_local_secret' "$dir/bundle-strings.tmp"
+if grep -qE 'mysql://[^ ]+:[^ ]+@|gallery_local_secret' "$dir/bundle-strings.tmp"; then echo "Unexpected bundled credential" >&2; exit 1; fi
 rm "$dir/bundle-strings.tmp"
 (cd "$dir" && sha256sum "$(basename "$apk")" > SHA256SUMS)

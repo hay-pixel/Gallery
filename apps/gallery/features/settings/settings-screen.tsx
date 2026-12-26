@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { getApiBaseUrl } from "../../constants/oauth";
-import { isProductionGallery } from "../../lib/deployment-profile";
+import { isHostedTestGallery, isProductionGallery, isRemoteInferenceGallery } from "../../lib/deployment-profile";
 import { enrollGalleryOperator } from "../../lib/gallery-session";
 import {
   getRuntimeApiBaseOverride,
@@ -71,15 +71,20 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Settings</Text>
-          <Text style={styles.subtitle}>Offline AI model, vector index, and optional services</Text>
+          <Text style={styles.subtitle}>{isRemoteInferenceGallery ? "Server-side AI and managed services" : "Offline AI model, vector index, and optional services"}</Text>
         </View>
         <View style={styles.iconCircle}>
           <MaterialIcons name="settings" size={20} color="#50D4FF" />
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>On-Device AI Model & Index</Text>
-      <ModelManagerCard />
+      {isRemoteInferenceGallery ? <View style={styles.infoCard}><Text style={styles.infoLine}>AI analysis and search run on your server. Local model downloads and inference are disabled in this build.</Text></View> : <><Text style={styles.sectionTitle}>On-Device AI Model & Index</Text><ModelManagerCard /></>}
+
+      {isHostedTestGallery ? <View style={styles.infoCard}>
+        <Text style={styles.sectionTitle}>Test server HTTPS origin</Text>
+        <TextInput value={apiBaseDraft} onChangeText={setApiBaseDraft} autoCapitalize="none" autoCorrect={false} placeholder="https://gallery-test.example.com" placeholderTextColor="#6B7C94" style={styles.apiInput} />
+        <Pressable style={styles.apiButton} onPress={() => { void (async () => { try { await setApiBaseUrlOverride(apiBaseDraft); Alert.alert("Saved", "Test server configured. Enter its enrollment code below."); } catch { Alert.alert("Invalid address", "Enter the verified public HTTPS origin without a path or port."); } })(); }}><Text style={[styles.apiButtonText, styles.apiButtonTextOnPrimary]}>Save server</Text></Pressable>
+      </View> : null}
 
       <Text style={styles.sectionTitle}>Companions</Text>
       <View style={styles.companionCard}>
@@ -103,7 +108,7 @@ export function SettingsScreen({ snapshot }: SettingsScreenProps) {
       {isProductionGallery ? (
         <View style={styles.infoCard}>
           <Text style={styles.sectionTitle}>Connect managed services</Text>
-          <Text style={styles.infoLine}>Offline indexing works without connecting. Enter your operator enrollment code to enable hosted services and Google Drive.</Text>
+          <Text style={styles.infoLine}>Enter the operator enrollment code for your configured HTTPS server to enable hosted AI and Google Drive. Offline browsing remains available.</Text>
           <TextInput value={enrollmentCode} onChangeText={setEnrollmentCode} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Enrollment code" placeholderTextColor="#6B7C94" style={styles.apiInput} />
           <Pressable style={styles.apiButton} onPress={() => { void (async () => {
             try {

@@ -16,6 +16,7 @@ import type { CatalogueAssetView } from "../../lib/catalogue/types";
 import { edgeRuntime, type NaturalSearchResponse } from "../../lib/edge/edge-runtime";
 import { FIXTURE_FILES, askArchive as localAskArchive } from "../../lib/pixeldrive";
 import { trpc } from "../../lib/trpc";
+import { isRemoteInferenceGallery } from "../../lib/deployment-profile";
 
 export type SearchScreenProps = {
   views: CatalogueAssetView[];
@@ -124,6 +125,10 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
       }
       throw new Error("Optional Ollama server not connected");
     } catch (error) {
+      if (isRemoteInferenceGallery) {
+        setAiResult({ answer: "Server AI is unavailable. Browse your cached catalogue while it reconnects.", limitations: ["No local or fixture AI results were generated."] });
+        return;
+      }
       try {
         const local = localAskArchive(FIXTURE_FILES, q);
         setAiResult({
@@ -150,7 +155,7 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
     <View style={styles.container}>
       <Text style={styles.title}>Search</Text>
       <Text style={styles.subtitle}>
-        Offline natural-language media search, deterministic browse, and optional Ollama reasoning.
+        {isRemoteInferenceGallery ? "Server-side media search and Ollama reasoning; browse cached files offline." : "Offline natural-language media search, deterministic browse, and optional Ollama reasoning."}
       </Text>
 
       <View style={styles.modeToggle}>
@@ -164,7 +169,7 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
             color={mode === "Smart" ? "#50D4FF" : "#A8B4C8"}
           />
           <Text style={[styles.toggleText, mode === "Smart" && styles.toggleTextActive]}>
-            Offline AI
+            {isRemoteInferenceGallery ? "Server AI" : "Offline AI"}
           </Text>
         </Pressable>
         <Pressable
@@ -253,9 +258,9 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
           {isSearchingSemantic ? (
             <View style={styles.thinkingCard}>
               <ActivityIndicator size="large" color="#50D4FF" />
-              <Text style={styles.thinkingTitle}>Running EmbeddingGemma 2 On-Device</Text>
+              <Text style={styles.thinkingTitle}>{isRemoteInferenceGallery ? "Searching the server index" : "Running EmbeddingGemma 2 On-Device"}</Text>
               <Text style={styles.thinkingSub}>
-                Comparing 768-dimensional query vector against your local SQLite media index…
+                {isRemoteInferenceGallery ? "The remote worker processes this query." : "Comparing 768-dimensional query vector against your local SQLite media index…"}
               </Text>
             </View>
           ) : null}
@@ -265,7 +270,7 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
               <MaterialIcons name="info-outline" size={16} color="#50D4FF" />
               <Text style={styles.limitationsText}>
                 {semanticResponse.reason ??
-                  "On-device semantic index is not ready yet. Showing deterministic catalogue matches below."}
+                  "Semantic index is not ready yet. Showing deterministic catalogue matches below."}
               </Text>
             </View>
           ) : null}
@@ -273,7 +278,7 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
           {semanticResponse?.available && semanticResponse.hits.length > 0 ? (
             <View style={styles.supportingSection}>
               <Text style={styles.supportingTitle}>
-                On-Device EmbeddingGemma 2 Matches ({semanticResponse.hits.length})
+                {isRemoteInferenceGallery ? "Server matches" : "On-Device EmbeddingGemma 2 Matches"} ({semanticResponse.hits.length})
               </Text>
               {semanticResponse.hits.map((hit) => {
                 const view = viewsById.get(hit.assetId);
@@ -316,7 +321,7 @@ export function SearchScreen({ views, onSelectAsset }: SearchScreenProps) {
             </View>
           ) : (
             <View style={styles.promptSection}>
-              <Text style={styles.promptHeader}>Natural-Language Offline Examples</Text>
+              <Text style={styles.promptHeader}>{isRemoteInferenceGallery ? "Natural-language search examples" : "Natural-Language Offline Examples"}</Text>
               <View style={styles.promptList}>
                 {[
                   "sunset over the ocean",

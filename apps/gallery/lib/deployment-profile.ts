@@ -1,5 +1,9 @@
 /** Direct Expo public references are inlined during bundling. No credentials here. */
-export const isProductionGallery = process.env.EXPO_PUBLIC_GALLERY_PROFILE === "production";
+export const isHostedTestGallery = process.env.EXPO_PUBLIC_GALLERY_PROFILE === "hosted-test";
+export const isReleaseGallery = process.env.EXPO_PUBLIC_GALLERY_PROFILE === "production";
+/** Test clients use the same protected enrollment, HTTPS and secure storage as releases. */
+export const isProductionGallery = isReleaseGallery || isHostedTestGallery;
+export const isRemoteInferenceGallery = isProductionGallery;
 export function requireProductionOrigin(value: string): string {
   const url = new URL(value);
   if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" ||

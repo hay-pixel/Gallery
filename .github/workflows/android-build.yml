@@ -17,6 +17,8 @@ permissions:
 
 jobs:
   android-arm64-standalone:
+    # The server-first test branch has a separate hosted APK workflow.
+    if: github.ref_name != 'codex/server-first-testing' && github.head_ref != 'codex/server-first-testing'
     # Runs on x86-64 because Android SDK build-tools (aapt2, NDK) ship Linux x86-64 host binaries,
     # while cross-compiling the APK native libraries for arm64-v8a (Samsung Galaxy S23 Ultra SM8550).
     runs-on: ubuntu-latest
